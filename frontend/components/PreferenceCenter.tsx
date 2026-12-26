@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BellRing, BookOpen, Check, Clock3, Download, KeyRound, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Users } from "lucide-react";
+import { Check, Download, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { defaultReaderPreferences, type ReaderPreferences } from "@/lib/experience";
+import { PushControls } from "@/components/PushControls";
+import { beginNotificationChange, finishNotificationChange, refreshNotifications } from "@/lib/notification-status";
+import styles from "./PreferenceCenter.module.css";
 import { deviceHeaders } from "@/lib/device";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const categories = ["정책", "경제", "금융", "사회", "국제", "테크", "생활", "문화", "스포츠", "e스포츠"];
 const discoveryFeatures = [
-  { key: "deep_briefing", icon: BookOpen, title: "심화 브리핑·주간 리포트", description: "한 주의 흐름과 배경까지 이어서 보기" },
-  { key: "custom_topics", icon: KeyRound, title: "내가 고른 주제·키워드", description: "관심 키워드의 변화를 따로 모아 보기" },
-  { key: "team_digest", icon: Users, title: "팀·가족과 함께 보기", description: "같은 브리핑을 공유하고 읽은 흐름 확인" },
+  { key: "deep_briefing", title: "심화 브리핑·주간 리포트", description: "한 주의 흐름과 배경까지 이어서 보기" },
+  { key: "custom_topics", title: "내가 고른 주제·키워드", description: "관심 키워드의 변화를 따로 모아 보기" },
+  { key: "team_digest", title: "팀·가족과 함께 보기", description: "같은 브리핑을 공유하고 읽은 흐름 확인" },
 ] as const;
 type DiscoveryFeatureKey = (typeof discoveryFeatures)[number]["key"];
 const discoveryFeatureKeys = new Set<DiscoveryFeatureKey>(discoveryFeatures.map(({ key }) => key));
@@ -68,7 +71,9 @@ async function requestWithinDeadline<T>(operation: (signal: AbortSignal) => Prom
 
 export function PreferenceCenter() {
   const [preferences, setPreferences] = useState<ReaderPreferences>(defaultReaderPreferences);
+  const [pushBusy, setPushBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeFor, setNoticeFor] = useState<"saving" | "privacy">("saving");
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [featureVotes, setFeatureVotes] = useState<DiscoveryFeatureKey[]>([]);
   const [interestBusy, setInterestBusy] = useState(false);
@@ -76,6 +81,7 @@ export function PreferenceCenter() {
   const [saving, setSaving] = useState(false);
   const [loadNotice, setLoadNotice] = useState("");
   const [loadingPreferences, setLoadingPreferences] = useState(true);
+  const [localReady, setLocalReady] = useState(false);
   const [reload, setReload] = useState(0);
   const edited = useRef(0);
   const featureEdited = useRef(false);
@@ -112,6 +118,9 @@ export function PreferenceCenter() {
           setFeatureVotes(Array.isArray(keys) ? keys.filter((key): key is DiscoveryFeatureKey => typeof key === "string" && discoveryFeatureKeys.has(key as DiscoveryFeatureKey)) : []);
         }
       } catch { /* Ignore malformed opinions without blocking settings. */ }
+      // Only enable actions once their handlers and saved selections are ready.
+      // A slower online request must not prevent editing on this device.
+      setLocalReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -182,6 +191,11 @@ export function PreferenceCenter() {
   };
   const save = async () => {
     if (mutationLock.current) return;
+    setNoticeFor("saving");
+    if (!preferences.categories.length) {
+      setNotice("관심 분야를 한 개 이상 선택해 주세요.");
+      return;
+    }
     mutationLock.current = true;
     edited.current += 1;
     setSaving(true);
@@ -191,6 +205,7 @@ export function PreferenceCenter() {
       const response = await requestWithinDeadline((signal) => fetch(`${apiBase}/api/reader/preferences`, { method: "PUT", headers: requestHeaders(), body: JSON.stringify({ categories: snapshot.categories, digestSize: snapshot.digestSize, consent: snapshot.consent }), signal }), activeRequests.current);
       if (!response.ok) throw new Error("save failed");
       setLoadNotice("");
+      void refreshNotifications();
       setNotice(localSaved ? "내 관심 분야와 분량을 저장했습니다." : "온라인 설정을 저장했어요. 이 기기에는 기억하지 못했으니 저장소 설정을 확인해 주세요.");
     } catch (error) {
       setNotice(error instanceof RequestDeadlineError ? `${localSaved ? "이 기기에는 저장했지만 " : "응답이 늦어 "}온라인 설정의 반영 여부를 확인하지 못했어요. 선택은 유지되니 연결을 확인한 뒤 다시 저장해 주세요.` : localSaved ? "이 기기에는 저장했습니다. 온라인 설정에는 반영하지 못했으니 다시 저장해 주세요." : error instanceof Error && error.message === storageUnavailable ? storageUnavailable : "설정을 저장하지 못했어요. 선택한 내용은 유지되니 연결과 저장소를 확인한 뒤 다시 시도해 주세요.");
@@ -199,6 +214,8 @@ export function PreferenceCenter() {
   const exportData = async () => {
     if (mutationLock.current) return;
     mutationLock.current = true;
+    setNoticeFor("privacy");
+    setNotice("");
     setPrivacyBusy(true);
     try {
       const serverData = await requestWithinDeadline(async (signal) => {
@@ -222,10 +239,15 @@ export function PreferenceCenter() {
     if (!window.confirm("아침결에 저장된 알림·설정·이용 기록을 모두 삭제할까요? 이 작업은 되돌릴 수 없습니다.")) return;
     mutationLock.current = true;
     edited.current += 1;
+    setNoticeFor("privacy");
+    setNotice("");
     setPrivacyBusy(true);
+    beginNotificationChange();
+    let removed = false;
     try {
       const response = await requestWithinDeadline((signal) => fetch(`${apiBase}/api/reader/data`, { method: "DELETE", headers: requestHeaders(), signal }), activeRequests.current);
       if (!response.ok) throw new Error("delete failed");
+      removed = true;
       let alertRemoved = true;
       try {
         const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
@@ -239,6 +261,7 @@ export function PreferenceCenter() {
         Object.keys(window.localStorage)
           .filter((key) => key.startsWith("achim-gyeol-"))
           .forEach((key) => window.localStorage.removeItem(key));
+        Object.keys(window.sessionStorage).filter(key => key.startsWith("achim-gyeol-")).forEach(key => window.sessionStorage.removeItem(key));
       } catch { deviceCleared = false; }
       knownHeaders.current = null;
       setPreferences(normalizePreferences(defaultReaderPreferences));
@@ -247,40 +270,90 @@ export function PreferenceCenter() {
       setLoadNotice("");
       setNotice(deviceCleared && alertRemoved ? "아침결에 저장된 내 데이터를 모두 삭제했습니다." : "온라인 데이터는 삭제했습니다. 이 기기의 정보나 알림 해제를 마치지 못했으니 브라우저 설정을 확인해 주세요.");
     } catch (error) { setNotice(error instanceof RequestDeadlineError ? "응답이 늦어 데이터 삭제 여부를 확인하지 못했어요. 이 화면의 정보는 그대로 두었습니다. 연결을 확인한 뒤 삭제를 다시 시도해 주세요." : "데이터 삭제를 완료하지 못했습니다. 잠시 후 다시 시도해 주세요."); }
-    finally { mutationLock.current = false; setPrivacyBusy(false); }
+    finally {
+      finishNotificationChange(removed ? "inactive" : undefined);
+      mutationLock.current = false;
+      setPrivacyBusy(false);
+    }
   };
 
-  const busy = saving || privacyBusy || interestBusy;
+  function onRegistered() {
+    edited.current += 1;
+    setPreferences(current => ({ ...current, consent: true }));
+  }
 
-  return <>
-    <section className="preference-hero"><span>나에게 맞는 읽기</span><h1>내 브리핑 설정</h1><p>관심 분야와 설명의 길이를 맞춰보세요. 평일 오전 7시 30분 도착 일정은 그대로예요.</p></section>
-    {(loadingPreferences || loadNotice) && <div className="preference-status" aria-live="polite"><p>{loadingPreferences ? "저장된 설정을 확인하고 있어요. 먼저 고르셔도 괜찮아요." : loadNotice}</p>{!loadingPreferences && <button type="button" disabled={busy} onClick={() => { setLoadingPreferences(true); setReload((value) => value + 1); }}>다시 연결</button>}</div>}
-    <section className="preference-layout">
-      <div className="preference-main">
-        <PreferenceBlock icon={SlidersHorizontal} title="관심 분야" description="분야를 가리지 않고 중요한 뉴스는 모두 제공하며, 선택한 분야의 카드를 먼저 보여드립니다."><div className="choice-grid">{categories.map((item) => <button type="button" key={item} disabled={busy} aria-pressed={preferences.categories.includes(item)} className={preferences.categories.includes(item) ? "active" : ""} onClick={() => toggle("categories", item)}><Check size={14} aria-hidden="true" />{item}</button>)}</div></PreferenceBlock>
-        <PreferenceBlock icon={Clock3} title="도착 일정" description="등록된 기기에는 요일 선택 없이 평일 오전 7시 30분에 브리핑을 보냅니다."><div className="schedule-preference"><time dateTime="07:30" aria-label="평일 오전 7시 30분">평일 오전 <strong>07:30</strong></time></div></PreferenceBlock>
-        <PreferenceBlock icon={BellRing} title="읽을 분량" description="설명을 읽을 분량을 정해요. 어느 분량에서도 원문은 확인할 수 있습니다."><div className="digest-options">{(["compact", "standard", "deep"] as const).map((size) => <button type="button" key={size} disabled={busy} aria-pressed={preferences.digestSize === size} className={preferences.digestSize === size ? "active" : ""} onClick={() => updatePreferences((current) => ({ ...current, digestSize: size }))}><strong>{size === "compact" ? "빠르게" : size === "standard" ? "기본" : "깊게"}</strong><span>{size === "compact" ? "결론 중심" : size === "standard" ? "핵심 내용 포함" : "맥락까지 자세히"}</span></button>)}</div></PreferenceBlock>
+  function onPushBusy(value: boolean) {
+    mutationLock.current = value;
+    setPushBusy(value);
+    if (value) setNotice("");
+  }
+
+  const message = notice && <div role="status" className={styles.notice}>
+    <span>{notice}</span><button type="button" onClick={() => setNotice("")}>확인</button>
+  </div>;
+  const busy = !localReady || saving || privacyBusy || interestBusy || pushBusy;
+  return <div className={styles.page}>
+    <h1>내 브리핑 설정</h1>
+    <PushControls disabled={busy} onBusy={onPushBusy} onRegistered={onRegistered} />
+    {!loadingPreferences && loadNotice && <div className="preference-status" aria-live="polite">
+      <p>{loadNotice}</p>
+      <button type="button" disabled={busy} onClick={() => {
+        setLoadingPreferences(true);
+        setReload(value => value + 1);
+      }}>다시 연결</button>
+    </div>}
+    <section className={styles.reading} aria-label="읽기 설정">
+      <div className={styles.options}>
+        <PreferenceBlock title="관심 분야" description={loadingPreferences
+          ? <span className="preference-status">저장된 설정을 확인하고 있어요. 먼저 고르셔도 괜찮아요.</span>
+          : "핵심 뉴스 3건은 그대로 두고, 그다음부터 관심 분야의 기사를 먼저 보여드려요."}>
+          <div className="choice-grid">{categories.map(item => {
+            const selected = preferences.categories.includes(item);
+            return <button type="button" key={item} disabled={busy} aria-pressed={selected}
+              className={selected ? "active" : ""} onClick={() => toggle("categories", item)}>
+              <Check size={14} aria-hidden="true" />{item}
+            </button>;
+          })}</div>
+        </PreferenceBlock>
+        <PreferenceBlock title="읽을 분량" description="읽을 내용의 깊이를 골라 주세요. 모든 분량에서 원문을 열 수 있어요."><div className="digest-options">{(["compact", "standard", "deep"] as const).map((size) => <button type="button" key={size} disabled={busy} aria-pressed={preferences.digestSize === size} className={preferences.digestSize === size ? "active" : ""} onClick={() => updatePreferences((current) => ({ ...current, digestSize: size }))}><strong>{size === "compact" ? "빠르게" : size === "standard" ? "기본" : "깊게"}</strong><span>{size === "compact" ? "결론 중심" : size === "standard" ? "핵심 내용 포함" : "맥락까지 자세히"}</span></button>)}</div></PreferenceBlock>
       </div>
-      <aside className="preference-summary">
-        <span>선택한 설정</span><h2>나의 아침결</h2>
-        <dl><div><dt>관심 분야</dt><dd>{preferences.categories.length}개</dd></div><div><dt>도착 시간</dt><dd>{preferences.deliveryTime}</dd></div><div><dt>주기</dt><dd>평일</dd></div><div><dt>브리핑</dt><dd>{preferences.digestSize === "compact" ? "빠르게" : preferences.digestSize === "standard" ? "기본" : "깊게"}</dd></div></dl>
-        <label><input type="checkbox" checked={preferences.consent} disabled={busy} onChange={(event) => updatePreferences((current) => ({ ...current, consent: event.target.checked }))} /><span><strong>브리핑 수신에 동의합니다</strong><small>언제든 변경하거나 철회할 수 있습니다.</small></span></label>
+      <div className={"preference-summary " + styles.save}>
+        <h2>선택한 설정</h2>
+        <p>관심 분야 {preferences.categories.length}개 · {preferences.digestSize === "compact" ? "빠르게" : preferences.digestSize === "standard" ? "기본" : "깊게"}</p>
+        <label>
+          <input type="checkbox" checked={preferences.consent} disabled={busy}
+            onChange={event => updatePreferences(current => ({ ...current, consent: event.target.checked }))} />
+          <span><strong>브리핑 수신에 동의합니다</strong>
+            <small>해제하고 저장하면 연결된 기기의 발송이 중단돼요. 다시 받으려면 기기에서 알림을 등록하세요.</small>
+          </span>
+        </label>
         <button type="button" className="studio-primary" onClick={() => void save()} disabled={busy} aria-busy={saving}><Check size={15} /> {saving ? "저장 중…" : "설정 저장"}</button>
-        <div className="privacy-actions">
-          <button type="button" onClick={() => void exportData()} disabled={busy}><Download size={14} /> 내 데이터 받기</button>
-          <button type="button" onClick={() => { updatePreferences(() => normalizePreferences(defaultReaderPreferences)); setNotice("기본값으로 바꿨어요. 반영하려면 설정 저장을 눌러주세요."); }} disabled={busy}><RotateCcw size={14} /> 초기화</button>
-          <button type="button" className="danger" onClick={() => void clearData()} disabled={busy}><Trash2 size={14} /> 전체 데이터 삭제</button>
-        </div>
-        <footer><ShieldCheck size={16} /> 이름·이메일·전화번호 없이 설정을 저장합니다.</footer>
-      </aside>
-      <div className="preference-discovery">
-        <PreferenceBlock icon={Sparkles} title="다음에 생기면 좋을 기능" description="지금은 계속 무료입니다. 어떤 기능이 생기면 더 자주 쓸지 알려주시면 다음 업데이트의 우선순위를 정하는 데 반영합니다."><div className="discovery-options">{discoveryFeatures.map(({ key, icon: Icon, title, description }) => { const selected = featureVotes.includes(key); return <button key={key} type="button" role="checkbox" aria-checked={selected} aria-label={title} disabled={busy} className={`discovery-option${selected ? " active" : ""}`} onClick={() => toggleFeature(key)}><span className="discovery-option-icon"><Icon size={17} /></span><span className="discovery-option-copy"><strong>{title}</strong><small>{description}</small></span><span className="discovery-option-check" aria-hidden="true"><Check size={14} /></span></button>; })}</div><div className="discovery-footer"><p><ShieldCheck size={15} /> 선택한 기능만 익명으로 집계합니다. 이름·연락처는 받지 않습니다.</p><button type="button" className="studio-secondary" onClick={() => void saveFeatureInterest()} disabled={busy} aria-busy={interestBusy}><Sparkles size={15} /> {interestBusy ? "저장 중…" : "관심 기능 저장"}</button></div>{interestNotice && <p className="discovery-status" role="status">{interestNotice}</p>}</PreferenceBlock>
+        <button className={styles.reset} type="button" disabled={busy} onClick={() => {
+          updatePreferences(current => ({ ...normalizePreferences(defaultReaderPreferences), consent: current.consent }));
+          setNoticeFor("saving");
+          setNotice("기본값으로 바꿨어요. 반영하려면 설정 저장을 눌러주세요.");
+        }}><RotateCcw size={14} aria-hidden="true" /> 읽기 설정 초기화</button>
+        {noticeFor === "saving" && message}
       </div>
     </section>
-    {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")}>확인</button></div>}
-  </>;
+    <section className={styles.privacy} aria-labelledby="privacy-title">
+      <h2 id="privacy-title">내 데이터 관리</h2>
+      <p>전체 데이터를 삭제하면 알림과 설정, 저장한 날짜, 이용 기록이 사라져요. 삭제한 데이터는 되돌릴 수 없어요.</p>
+      <div>
+        <button type="button" onClick={() => void exportData()} disabled={busy}><Download size={16} aria-hidden="true" /> 내 데이터 받기</button>
+        <button type="button" className={styles.danger} onClick={() => void clearData()} disabled={busy}><Trash2 size={16} aria-hidden="true" /> 전체 데이터 삭제</button>
+      </div>
+      {noticeFor === "privacy" && message}
+    </section>
+    <div className="preference-discovery">
+      <PreferenceBlock title="다음에 생기면 좋을 기능" description="지금은 계속 무료입니다. 어떤 기능이 생기면 더 자주 쓸지 알려주시면 다음 업데이트의 우선순위를 정하는 데 반영합니다."><div className="discovery-options">{discoveryFeatures.map(({ key, title, description }) => { const selected = featureVotes.includes(key); return <button key={key} type="button" role="checkbox" aria-checked={selected} aria-label={title} disabled={busy} className={`discovery-option${selected ? " active" : ""}`} onClick={() => toggleFeature(key)}><span className="discovery-option-copy"><strong>{title}</strong><small>{description}</small></span><span className="discovery-option-check" aria-hidden="true"><Check size={14} /></span></button>; })}</div><div className="discovery-footer"><p><ShieldCheck size={15} /> 선택한 기능만 익명으로 집계합니다. 이름·연락처는 받지 않습니다.</p><button type="button" className="studio-secondary" onClick={() => void saveFeatureInterest()} disabled={busy} aria-busy={interestBusy}>{interestBusy ? "저장 중…" : "관심 기능 저장"}</button></div>{interestNotice && <p className="discovery-status" role="status">{interestNotice}</p>}</PreferenceBlock>
+    </div>
+  </div>;
 }
 
-function PreferenceBlock({ icon: Icon, title, description, children }: { icon: typeof SlidersHorizontal; title: string; description: string; children: ReactNode }) {
-  return <article className="preference-block"><header><Icon /><div><h2>{title}</h2><p>{description}</p></div></header>{children}</article>;
+function PreferenceBlock({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
+  return <article className="preference-block">
+    <header><div><h2>{title}</h2><p aria-live="polite">{description}</p></div></header>
+    {children}
+  </article>;
 }

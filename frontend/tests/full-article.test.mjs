@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { explainHeadline } from "../lib/reading-guide.ts";
 import { composeFullArticle } from "../lib/received-reading.ts";
 
 const base = {
@@ -64,4 +65,18 @@ test("본문과 근거가 부족할 때 확인 안 된 알림 숫자를 대신 �
   const article = composeFullArticle({...base, summary:"", oneLineSummary:"임시 열람실은 93석이다.",
     uncertainty:"일부 수치는 두 출처에서 값·단위·범위 표현까지 일치하는지 확인하지 못했어요."});
   assert.deepEqual(article.body,[]);
+});
+test("예보와 관측을 구분하고 실제 적설량을 추정하지 않는다", () => {
+  const story = { ...base, title: "성탄절 충청·전라·제주에 눈, 오후부터 기온 하강 전망",
+    summary: "성탄절인 25일 충청·전라·제주에 눈이 내릴 전망이다. 25일 오후부터 기온도 크게 떨어질 것으로 예보됐다." };
+  assert.match(explainHeadline(story).text, /관측/);
+  assert.equal(explainHeadline({ ...story, summary: "" }), null);
+  assert.equal(explainHeadline({ ...story, corrections: [{}] }), null);
+  assert.equal(explainHeadline({ ...story, verificationStatus: "CONFLICTING" }), null);
+});
+test("한미 정상회담과 대미 현안 회의의 단계가 다름을 설명하고 회의가 없는 기사에 적용하지 않는다", () => {
+  const story = { ...base, title: "이 대통령, 대미 현안 회의서 한미 정상회담 후속 대응 논의",
+    summary: "이재명 대통령이 대미 현안 회의를 열어 한미 정상회담 후속 대응을 논의했다." };
+  assert.match(explainHeadline(story).text, /방향을 검토/);
+  assert.equal(explainHeadline({ ...story, summary: "" }), null);
 });

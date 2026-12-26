@@ -32,6 +32,15 @@ class ArticleImageResolverTest {
     }
 
     @Test
+    fun `로고와 기본 이미지는 제외하되 사진 주소의 추가 정보는 보존한다`() {
+        for (filename in listOf("og_logo.jpg", "Khan_CI_180212.jpg", "no-image.png", "default.jpg", "favicon.ico")) {
+            assertThat(isArticleImageUrl("https://publisher.example/images/$filename")).isFalse()
+        }
+        assertThat(isArticleImageUrl("https://images.example/photo/123.webp?label=logo")).isTrue()
+        assertThat(isArticleImageUrl("data:image/png;base64,abc")).isFalse()
+    }
+
+    @Test
     fun `로컬 네트워크 주소는 가져오지 않는다`() {
         assertThat(isPublicHttpUri(URI("http://127.0.0.1/internal.png"))).isFalse()
         assertThat(isPublicHttpUri(URI("http://169.254.169.254/latest/meta-data"))).isFalse()

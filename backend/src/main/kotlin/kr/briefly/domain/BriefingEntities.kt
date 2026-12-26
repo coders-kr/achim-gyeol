@@ -166,8 +166,8 @@ class EditorialAuditLog(
 @Table(name = "story_corrections", indexes = [Index(name = "idx_correction_story", columnList = "storyId")])
 class StoryCorrection(
     @Column(nullable = false) var storyId: Long,
-    @Column(nullable = false, length = 800) var beforeText: String,
-    @Column(nullable = false, length = 800) var afterText: String,
+    @Column(nullable = false, length = 1200) var beforeText: String,
+    @Column(nullable = false, length = 1200) var afterText: String,
     @Column(nullable = false, length = 500) var reason: String,
     @Column(nullable = false, length = 80) var correctedBy: String,
     @Column(nullable = false) var createdAt: OffsetDateTime = OffsetDateTime.now(),

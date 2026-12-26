@@ -1,0 +1,176 @@
+.page {
+  --green: #0b3d2e;
+  --line: #d9e3dd;
+  --subtle: #50645a;
+  max-width: 940px;
+  margin: 36px auto 0;
+  color: #17231d;
+}
+.page h1 {
+  margin: 0 0 22px;
+  font-size: clamp(28px, 3vw, 36px);
+  line-height: 1.4;
+  letter-spacing: -.03em;
+  font-weight: 700;
+}
+.page h2, .notifications h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -.02em;
+}
+.notifications, .privacy {
+  padding: 24px 0;
+  border-block: 1px solid var(--line);
+}
+.notifications {
+  border-top-color: var(--green);
+  scroll-margin-top: 100px;
+}
+/* Reserve the schedule, guidance and action while the browser checks this device. */
+.notifications[aria-busy=true] { min-height: 10.75rem; align-content: start; }
+.notifications header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.notifications header strong {
+  color: var(--green);
+  font-size: 16px;
+}
+.page .notifications p, .page .privacy p, .page .save p {
+  background: none;
+  margin: 4px 0 0;
+  padding: 0;
+  color: var(--subtle);
+  font-size: 16px;
+  line-height: 1.7;
+}
+.page .notifications p { display: block; }
+.page .notifications p time { display: inline; color: inherit; }
+.page .notifications p span { display: inline-block; }
+.page .notifications :global(.schedule-preference) { margin-top: 10px; }
+.page .save h2 { margin: 0; font-size: 22px; }
+.page .save label { min-height: 44px; }
+.page :global(.preference-status) button { color: var(--green); min-height: 44px; font-weight: 600; }
+.page :global(.preference-block) button { border-color: #799286; }
+.controls, .privacy > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.controls:empty { display: none; }
+.page :is(.privacy, .notifications, .notice) :is(button,a,summary), .page .save .reset {
+  min-height: 46px;
+  font-weight: 600;
+  font-size: 16px;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: var(--green);
+  background: #fff;
+  padding: 8px 16px;
+  border: 1px solid #799286;
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+}
+.page .save .reset { border: 0; width: 100%; margin-top: 4px; }
+.page .controls button:first-child {
+  color: white;
+  border-color: var(--green);
+  background: var(--green);
+}
+.page .privacy .danger { color: #a33024; border-color: #a33024; }
+.page .notifications .feedback {
+  color: var(--green);
+  font-weight: 600;
+  margin-top: 16px;
+}
+.page .notifications .ios { padding-top: 16px; }
+.page .ios h3 { font-size: 18px; }
+.page .ios ol { list-style: decimal; padding-inline-start: 22px; }
+.page .ios :is(button, img) { margin-top: 10px; }
+.page .ios img { display: block; width: min(100%, 432px); height: auto; }
+.reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  align-items: start;
+  gap: 32px;
+  padding: 28px 0;
+}
+.options { display: grid; gap: 24px; }
+.page .reading .save {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  position: static;
+}
+.page .save small, .page :global(.digest-options) span, .page :global(.discovery-options) small {
+  color: var(--subtle);
+  font-size: 14px;
+}
+.page :global(.discovery-options) button { grid-template-columns: minmax(0,1fr) auto; }
+.page :global(.preference-discovery) { margin-top: 28px; }
+.page .options :global(.choice-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em),1fr)); gap: 8px; }
+.page .options :global(.digest-options) { grid-template-columns: repeat(auto-fit,minmax(min(100%, 10em),1fr)); }
+.page .reading :global(.preference-block):last-child { padding-bottom: 0; border: none; }
+.page .reading :global(.choice-grid) button:not([aria-pressed=true]) svg { visibility: hidden; }
+.page .reading :global(.digest-options) button[aria-pressed=true] strong::after { content: " ✓"; }
+.page :is(button, summary, input):focus-visible, .notifications:focus-visible {
+  outline: 2px solid #09634a;
+  outline-offset: 3px;
+}
+.page .notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px;
+  font-size: 15px;
+  background: #eef6f1;
+  color: var(--green);
+  border-left: 3px solid var(--green);
+  text-align: left;
+}
+.page .notice button { margin-left: auto; flex: none; }
+@media(min-width:781px) {
+  .notifications:has(.controls:not(:empty)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 20px;
+  }
+  .notifications > :not(.controls) { grid-column: 1; }
+  .notifications .controls {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
+    max-width: 350px;
+    margin-top: 0;
+  }
+}
+@media(max-width:780px) {
+  .notifications[aria-busy=true] { min-height: 14.5rem; }
+  .page { margin-top: 24px; }
+  .reading { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .page .reading .save { padding-top: 24px; border-top: 1px solid var(--line); border-radius: 0; }
+  .notifications, .privacy { padding: 20px 0; }
+}
+@media(max-width:480px) {
+  .notifications[aria-busy=true] { min-height: 16.25rem; }
+  .page .controls button { flex: 1 1 auto; }
+  .page .options :global(.digest-options) { grid-template-columns: 1fr; gap: 8px; }
+  .page .options :global(.digest-options) button {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 12px 14px;
+    min-height: 52px;
+  }
+}

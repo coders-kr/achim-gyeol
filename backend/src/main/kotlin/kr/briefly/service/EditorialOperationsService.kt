@@ -156,12 +156,16 @@ class EditorialOperationsService(
 
     @Transactional
     fun correct(storyId: Long, input: CorrectionInput, actor: String): StoryCorrection {
-        require(input.afterText.isNotBlank() && input.reason.isNotBlank()) { "정정 내용과 이유가 필요합니다" }
+        require(input.afterText.trim().length in 1..1200 && input.reason.trim().length in 1..500) {
+            "정정 내용은 1,200자, 이유는 500자 이내로 입력해 주세요."
+        }
         val story = storyRepository.findById(storyId).orElseThrow { IllegalStateException("뉴스를 찾을 수 없습니다") }
         val before = story.summary
-        story.summary = input.afterText.trim().take(1200)
+        require(before != input.afterText.trim()) { "기존 내용과 정정 내용이 같습니다" }
+        story.summary = input.afterText.trim()
+        story.oneLineSummary = null
         storyRepository.save(story)
-        val correction = correctionRepository.save(StoryCorrection(storyId, before.take(800), story.summary.take(800), input.reason.take(500), actor.take(80)))
+        val correction = correctionRepository.save(StoryCorrection(storyId, before, story.summary, input.reason.trim(), actor.take(80)))
         audit("STORY_CORRECTED", "STORY", storyId, actor, input.reason.take(800))
         return correction
     }
@@ -233,7 +237,7 @@ class ReaderExperienceService(
     @Transactional
     fun savePreferences(ownerId: String, categories: Set<String>, digestSize: String, consent: Boolean): ReaderPreference {
         require(digestSize in setOf("compact", "standard", "deep")) { "브리핑 분량이 올바르지 않습니다" }
-        val allowed = setOf("정책", "경제", "사회", "국제", "테크", "생활", "문화", "스포츠", "e스포츠")
+        val allowed = setOf("정책", "경제", "금융", "사회", "국제", "테크", "생활", "문화", "스포츠", "e스포츠")
         val selected = categories.intersect(allowed)
         require(selected.isNotEmpty()) { "관심 분야를 한 개 이상 선택해 주세요" }
         val preference = preferenceRepository.findByOwnerId(ownerId) ?: ReaderPreference(ownerId)
@@ -243,15 +247,16 @@ class ReaderExperienceService(
         preference.consent = consent
         preference.updatedAt = OffsetDateTime.now()
         val saved = preferenceRepository.save(preference)
-        val subscriptions = pushRepository.findAllByOwnerId(ownerId)
-        subscriptions.forEach { subscription ->
-            subscription.weekdays = allDeliveryWeekdaysValue
-            subscription.active = consent
-            subscription.updatedAt = OffsetDateTime.now()
-        }
-        if (subscriptions.isNotEmpty()) {
-            pushRepository.saveAll(subscriptions)
-            subscriptionMetricsService.recordIfChanged(if (consent) "PREFERENCE_CONSENT_ENABLED" else "PREFERENCE_CONSENT_WITHDRAWN")
+        if (!consent) {
+            val active = pushRepository.findAllByOwnerId(ownerId).filter { it.active }
+            active.forEach { subscription ->
+                subscription.active = false
+                subscription.updatedAt = OffsetDateTime.now()
+            }
+            if (active.isNotEmpty()) {
+                pushRepository.saveAll(active)
+                subscriptionMetricsService.recordIfChanged("PREFERENCE_CONSENT_WITHDRAWN")
+            }
         }
         return saved
     }

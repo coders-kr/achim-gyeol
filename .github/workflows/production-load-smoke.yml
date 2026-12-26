@@ -27,4 +27,6 @@ jobs:
       - name: Run bounded production load smoke
         env:
           LOAD_TEST_MAX_P95_MS: "10000"
-        run: node frontend/scripts/load-smoke.mjs https://morningnews.coders.kr "${{ inputs.requests }}" "${{ inputs.concurrency }}"
+          LOAD_TEST_REQUESTS: ${{ inputs.requests }}
+          LOAD_TEST_CONCURRENCY: ${{ inputs.concurrency }}
+        run: node frontend/scripts/load-smoke.mjs https://morningnews.coders.kr

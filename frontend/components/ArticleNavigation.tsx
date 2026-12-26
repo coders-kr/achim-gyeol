@@ -34,17 +34,21 @@ export function ArticleNavigation({ storyId, back, children, className }: {
     const article = document.getElementById("news-" + storyId);
     const tools = bar.current;
     if (!article || !tools) return;
-    const sections = [...article.querySelectorAll<HTMLElement>("[data-reading-section]")];
-    const entries = [{ label: "기사 처음", target: article }, ...sections.map(target => ({
-      label: target.dataset.readingSection || "", target,
-    }))];
-    let frame = requestAnimationFrame(() => {
-      setStops(entries);
-      measure();
-    });
+    let sections: HTMLElement[] = [];
+    function updateSections() {
+      if (!article) return;
+      const next = [...article.querySelectorAll<HTMLElement>("[data-reading-section]")];
+      if (next.length === sections.length && next.every((element, i) => element === sections[i])) return;
+      sections = next;
+      setStops([{ label: "기사 처음", target: article }, ...sections.map(target => ({
+        label: target.dataset.readingSection || "", target,
+      }))]);
+    }
+    let frame = requestAnimationFrame(measure);
     function measure() {
       frame = 0;
       if (!article || !tools) return;
+      updateSections();
       const box = article.getBoundingClientRect();
       const height = tools.offsetHeight;
       // Large text can wrap the toolbar. Give that space back to the article.

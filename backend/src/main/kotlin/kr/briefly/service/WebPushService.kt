@@ -5,6 +5,7 @@ import kr.briefly.repository.PushSubscriptionRepository
 import kr.briefly.repository.StoryFeedbackRepository
 import kr.briefly.repository.PushDeliveryAttemptRepository
 import kr.briefly.repository.ReaderEventRepository
+import kr.briefly.repository.ReaderPreferenceRepository
 import kr.briefly.domain.PushDeliveryAttempt
 import kr.briefly.domain.DeliveryState
 import kr.briefly.repository.BriefingEditionRepository
@@ -74,13 +75,21 @@ internal fun briefingPreviewNotification(
     briefingDate: LocalDate?, storyCount: Int, readMinutes: Int, leadSummary: String?,
 ): BriefingPreviewNotification = if (briefingDate != null && storyCount > 0) {
     BriefingPreviewNotification(
-        "아침결 · 어제 핵심 ${storyCount}건 · 약 ${readMinutes}분",
-        leadSummary?.trim()?.takeIf(String::isNotBlank)?.take(110)
-            ?: "${storyCount}개의 소식을 한 통에 담았어요. 눌러서 전체 뉴스를 읽어보세요.",
+        buildString {
+            append("아침결 · ${briefingDate.monthValue}월 ${briefingDate.dayOfMonth}일 발행 · 뉴스 ${storyCount}건")
+            if (readMinutes > 0) append(" · 약 ${readMinutes}분")
+        },
+        leadSummary?.trim()?.takeIf { it.isNotBlank() && it.length <= 110 }
+            ?: "이날 발행한 뉴스와 출처를 확인하세요.",
         briefingDate,
     )
 } else {
     BriefingPreviewNotification("아침결 · 알림 연결 확인", "웹푸시 연결을 확인했어요. 준비된 뉴스는 아침결에서 확인할 수 있어요.", null)
+}
+
+internal fun BriefingResponse.notification(): BriefingPreviewNotification {
+    val lead = stories.firstOrNull { it.id in coreStoryIds && it.corrections.isEmpty() }
+    return briefingPreviewNotification(briefingDate, stories.size, readMinutes, lead?.title)
 }
 
 internal fun briefingNotificationUrl(publicUrl: String, briefingDate: LocalDate?): String =
@@ -214,6 +223,7 @@ class WebPushService(
     private val briefingEditionRepository: BriefingEditionRepository,
     private val metricsService: SubscriptionMetricsService,
     private val deliveryAttemptRepository: PushDeliveryAttemptRepository,
+    private val preferenceRepository: ReaderPreferenceRepository,
     @Value("\${app.push.enabled:false}") private val enabled: Boolean,
     @Value("\${app.push.public-key:}") private val publicKey: String,
     @Value("\${app.push.private-key:}") private val privateKey: String,
@@ -282,15 +292,28 @@ class WebPushService(
         subscription.updatedAt = OffsetDateTime.now()
         subscription.lastError = null
         val saved = repository.saveAndFlush(subscription)
+        // Only a successful registration can enable delivery on this endpoint.
+        preferenceRepository.findByOwnerId(ownerId)?.let {
+            if (!it.consent) {
+                it.consent = true
+                it.updatedAt = OffsetDateTime.now()
+            }
+        }
         metricsService.recordIfChanged("SUBSCRIPTION_REGISTERED")
         return saved
     }
 
     @Transactional
     fun unsubscribe(ownerId: String, endpoint: String) {
-        repository.findByEndpointHash(endpointHash(endpoint))?.takeIf { it.ownerId == ownerId && it.active }?.let {
+        repository.findByEndpointHash(endpointHash(endpoint))?.takeIf { it.ownerId == ownerId }?.let {
             repository.delete(it)
             repository.flush()
+            if (repository.findAllByOwnerId(ownerId).none { other -> other.active }) {
+                preferenceRepository.findByOwnerId(ownerId)?.let { preference ->
+                    preference.consent = false
+                    preference.updatedAt = OffsetDateTime.now()
+                }
+            }
             metricsService.recordIfChanged("SUBSCRIPTION_UNSUBSCRIBED")
         }
     }
@@ -301,10 +324,7 @@ class WebPushService(
         val subscription = repository.findByEndpointHash(endpointHash(endpoint))
             ?.takeIf { it.active && it.ownerId == ownerId } ?: return PushResult(false, "이 계정의 활성 구독을 찾을 수 없습니다.")
         val briefing = runCatching { briefingService.latest() }.getOrNull()?.takeIf { it.productionReady }
-        val preview = briefingPreviewNotification(
-            briefing?.briefingDate, briefing?.stories?.size ?: 0, briefing?.readMinutes ?: 0,
-            briefing?.stories?.firstOrNull()?.oneLineSummary,
-        )
+        val preview = briefing?.notification() ?: briefingPreviewNotification(null, 0, 0, null)
         return sendWithRetry(
             subscription,
             title = preview.title,
@@ -406,9 +426,7 @@ class WebPushService(
         val targetTime = today.atTime(fixedDeliveryTime).atZone(ZoneId.of("Asia/Seoul")).toOffsetDateTime()
         val subscriptions = repository.findAllByActiveTrue().filter { !it.createdAt.isAfter(targetTime) }
         val attemptsBySubscription = deliveryAttemptRepository.findAllByEditionId(briefing.id).associateBy { it.subscriptionId }
-        val lead = briefing.stories.first()
-        val body = "${lead.category} 1순위 · ${lead.oneLineSummary.take(82)}"
-        val title = "아침결 · 어제 핵심 ${briefing.stories.size}건 · 약 ${briefing.readMinutes}분"
+        val (title, body) = briefing.notification()
         val outcomes = fanOut(subscriptions) delivery@{ subscription ->
             val zone = runCatching { ZoneId.of(subscription.timezone) }.getOrDefault(ZoneId.of("Asia/Seoul"))
             val now = OffsetDateTime.now(zone)
@@ -476,10 +494,9 @@ class WebPushService(
             )
         }
 
-        val lead = briefing.stories.firstOrNull()
-        val title = "[다시 보내드림] 아침결 · 어제 핵심 ${briefing.stories.size}건"
-        val body = lead?.let { "${it.category} 1순위 · ${it.oneLineSummary.take(82)}" }
-            ?: "오늘 브리핑을 다시 점검해 보내드립니다."
+        val preview = briefing.notification()
+        val title = "[다시 보내드림] ${preview.title}"
+        val body = preview.body
         val attemptsBySubscription = deliveryAttemptRepository.findAllByEditionId(briefing.id).associateBy { it.subscriptionId }
         val outcomes = fanOut(subscriptions) { subscription ->
             val subscriptionId = requireNotNull(subscription.id)
@@ -559,14 +576,7 @@ class WebPushService(
 
     private fun recoverEligibleSubscriptions(briefing: BriefingResponse, subscriptions: List<PushSubscription>): PushDeliverySummary {
         val today = briefing.briefingDate
-        val lead = briefing.stories.firstOrNull()
-        val title = if (briefing.stories.isEmpty()) {
-            "아침결 · 오늘 브리핑 안내"
-        } else {
-            "아침결 · 어제 핵심 ${briefing.stories.size}건 · 약 ${briefing.readMinutes}분"
-        }
-        val body = lead?.let { "${it.category} 1순위 · ${it.oneLineSummary.take(82)}" }
-            ?: "오늘은 자동 검증을 통과한 뉴스 카드가 아직 없습니다. 수집과 검증을 계속 진행하고 있어요."
+        val (title, body) = briefing.notification()
         val attemptsBySubscription = deliveryAttemptRepository.findAllByEditionId(briefing.id).associateBy { it.subscriptionId }
         val outcomes = fanOut(subscriptions) delivery@{ subscription ->
             val zone = runCatching { ZoneId.of(subscription.timezone) }.getOrDefault(ZoneId.of("Asia/Seoul"))
@@ -678,7 +688,8 @@ class WebPushService(
             if (subscription == null || !subscription.active || attempt.attempts >= 5) return@forEach
             attempt.attempts += 1
             attempt.lastAttemptAt = OffsetDateTime.now()
-            val result = send(subscription, "[재전송] 아침결 · 오늘 뉴스 ${briefing.stories.size}건", "실패했던 오늘 브리핑을 다시 보내드립니다.", false, briefing.briefingDate)
+            val preview = briefing.notification()
+            val result = send(subscription, "[재전송] ${preview.title}", preview.body, false, briefing.briefingDate)
             if (result.delivered) {
                 delivered += 1; attempt.state = DeliveryState.DELIVERED; attempt.deliveredAt = OffsetDateTime.now(); attempt.error = null
             } else {
@@ -744,14 +755,8 @@ class WebPushService(
             "전체 안내 대상 수가 예상과 다릅니다. 예상 ${expectedTotalSubscriptions}대, 현재 ${targets.all.size}대"
         }
 
-        val briefing = runCatching { briefingService.latest() }.getOrNull()
-        val storyCount = briefing?.stories?.size ?: 0
-        val title = "아침결 · 내일부터 이렇게 도착해요"
-        val body = if (storyCount > 0) {
-            "평일 오전 7시 30분, 전날 핵심 뉴스 ${storyCount}건을 카드로 정리해드려요. 눌러서 오늘 브리핑을 확인해보세요."
-        } else {
-            "평일 오전 7시 30분, 전날 꼭 알아야 할 뉴스를 검토해 카드로 정리해드려요."
-        }
+        val title = "아침결 · 평일 아침 알림 안내"
+        val body = "한국 시간으로 평일 오전 7시 30분에 전날 주요 뉴스와 근거를 보내드려요."
 
         var delivered = 0
         var failed = 0
@@ -923,25 +928,8 @@ class PersonalDataRetentionCleanup(
     }
 }
 
-@Component
-class RejectedPushSubscriptionCleanup(
-    private val repository: PushSubscriptionRepository,
-) : ApplicationRunner {
-    private val logger = LoggerFactory.getLogger(javaClass)
-
-    @Transactional
-    override fun run(args: ApplicationArguments) {
-        val rejected = repository.findAllByActiveFalseAndLastError("Push provider returned HTTP 403")
-        if (rejected.isEmpty()) return
-
-        // These endpoints have already been rejected by the push provider and
-        // deactivated. Removing only those rows leaves every active reader
-        // untouched and lets the affected browser register a clean endpoint.
-        repository.deleteAllInBatch(rejected)
-        logger.info("Deleted {} inactive push subscription(s) rejected with HTTP 403", rejected.size)
-    }
-}
-
+// Renew rejected subscriptions through the regular endpoint upsert. Deployment
+// itself must not erase subscriptions. The existing retention job handles expiry.
 @Component
 class DefaultDeliveryTimeMigration(private val repository: PushSubscriptionRepository) : ApplicationRunner {
     private val logger = LoggerFactory.getLogger(javaClass)

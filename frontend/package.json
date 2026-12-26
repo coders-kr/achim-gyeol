@@ -5,10 +5,10 @@
   "packageManager": "pnpm@11.16.0",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/prepare-offline.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test:unit": "node --experimental-strip-types --test tests/daily-letter.test.mjs tests/newsletter-renderer.test.mjs tests/reader-article-renderer.test.mjs tests/received-edition.test.mjs tests/edition-notes.test.mjs tests/full-article.test.mjs",
+    "test:unit": "node --experimental-strip-types --test tests/daily-letter.test.mjs tests/newsletter-renderer.test.mjs tests/reader-article-renderer.test.mjs tests/received-edition.test.mjs tests/edition-notes.test.mjs tests/full-article.test.mjs tests/edition.test.mjs tests/load-smoke.test.mjs tests/offline.test.mjs",
     "test:e2e": "playwright test",
     "test:load": "node scripts/load-smoke.mjs"
   },

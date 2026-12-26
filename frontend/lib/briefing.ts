@@ -25,10 +25,10 @@ export type Story = {
   claims?: EvidenceClaim[];
   sources: Source[];
   sourceCount?: number;
-  corrections?: Array<{ correctedAt: string; reason: string }>;
+  corrections?: Array<{ correctedAt: string; reason: string; changes?: string[] }>;
   viewerInterest?: StoryInterest | null;
 };
-export type Briefing = { id: number; briefingDate?: string; productionReady?: boolean; editorialState?: "AUTO_APPROVED" | "REVIEW" | "APPROVED" | "HELD" | "PUBLISHED"; humanReviewed?: boolean; dateLabel: string; lead: string; readMinutes: number; verifiedCount: number; lastVerifiedAt: string; stories: Story[]; personalized?: boolean };
+export type Briefing = { id: number; briefingDate?: string; coverageDate?: string; coreStoryIds?: number[]; productionReady?: boolean; editorialState?: "AUTO_APPROVED" | "REVIEW" | "APPROVED" | "HELD" | "PUBLISHED"; humanReviewed?: boolean; dateLabel: string; lead: string; readMinutes: number; verifiedCount: number; lastVerifiedAt: string; stories: Story[]; personalized?: boolean };
 
 export const unavailableBriefing: Briefing = {
   id: 0,

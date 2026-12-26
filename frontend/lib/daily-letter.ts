@@ -20,6 +20,48 @@ export function safeNewsUrl(value?: string | null): string | null {
   } catch { return null; }
 }
 
+// Publisher/agency share cards (including the older 행안부 and 경향신문
+// images) describe the site. Keep only article photos, including old editions.
+export function newsPhotoUrl(value?: string | null): string | null {
+  const href = safeNewsUrl(value);
+  if (!href) return null;
+  let path: string;
+  try { path = decodeURIComponent(new URL(href).pathname); } catch { return null; }
+  const segments = path.toLowerCase().split('/');
+  const file = segments.at(-1) ?? '';
+  if (segments.some(item => ['logos', 'logo', 'favicon'].includes(item))) return null;
+  if (/(?:^|[-_.])(?:[a-z]*logo\d*|ci|favicon|default|no[-_]?image|placeholder|fallback|og[-_]?default)(?:[-_.]|$)/i.test(file)
+    || /^(?:default|og|sns|opengraph|share)[-_]?(?:image|img|thumbnail|logo)?\.(?:png|jpe?g|webp|gif|svg)$/i.test(file)) return null;
+  return href;
+}
+
+export type ReadingSettings = { categories: string[]; digestSize: 'compact' | 'standard' | 'deep' };
+
+export function readingSettings(stored: string | null): ReadingSettings {
+  const fallback: ReadingSettings = { categories: [], digestSize: 'standard' };
+  if (!stored) return fallback;
+  try {
+    const data = JSON.parse(stored);
+    return {
+      categories: Array.isArray(data?.categories) ? data.categories.filter((category: unknown) => typeof category === 'string') : [],
+      digestSize: data?.digestSize === 'deep' || data?.digestSize === 'compact' ? data.digestSize : 'standard',
+    };
+  } catch { return fallback; }
+}
+
+// Only the remaining stories move. Never derive editorial importance from
+// the number of outlets or reorder two stories with the same preference.
+export function readingOrder(stories: Story[], core: Story[], interests: string[]) {
+  const ids = new Set(core.map(item => item.id));
+  const tail = stories.filter(item => !ids.has(item.id));
+  const preferred = tail.filter(item => interests.includes(item.category));
+  const rest = tail.filter(item => !interests.includes(item.category));
+  return {
+    stories: [...core, ...preferred, ...rest],
+    personalized: preferred.length > 0 && rest.length > 0,
+  };
+}
+
 export function validEditionDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 }
@@ -33,6 +75,10 @@ export function parseLiveBriefing(value: unknown): Briefing {
   if (!value || typeof value !== 'object') throw new Error('Invalid edition');
   const data = value as Briefing;
   if (!Number.isSafeInteger(data.id) || typeof data.dateLabel !== 'string' || !Array.isArray(data.stories)) throw new Error('Invalid edition');
+  for (const value of [data.briefingDate, data.coverageDate]) {
+    if (value && (typeof value !== 'string' || !validEditionDate(value))) throw new Error('Invalid publication date');
+  }
+  if (data.coreStoryIds != null && !Array.isArray(data.coreStoryIds)) throw new Error('Invalid core selection');
   const ids = new Set<number>();
   for (const story of data.stories) {
     if (!Number.isSafeInteger(story.id) || ids.has(story.id) || typeof story.title !== 'string' || typeof story.summary !== 'string' || typeof story.category !== 'string' || !Array.isArray(story.sources)) throw new Error('Invalid story');
@@ -91,7 +137,7 @@ export function filterEditionStories(stories: readonly Story[], view: Pick<Editi
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
   const tokens = normalize(view.query).trim().split(/\s+/).filter(Boolean);
   const matches = stories.filter(story => {
-    if (view.category && story.category !== view.category) return false;
+    if (view.category && (story.category.trim() || '기타') !== view.category) return false;
     if (!tokens.length) return true;
     const content = normalize([story.title, story.category, storyLead(story), story.summary].join(' '));
     return tokens.every(token => content.includes(token));

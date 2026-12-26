@@ -51,7 +51,7 @@ class OpenGraphArticleImageResolver(
             val articleUri = runCatching { URI(article.originalUrl) }.getOrNull()
             if (articleUri != null) addAll(discoverImageCandidates(articleUri))
         }.distinct()
-        return candidates.firstOrNull(::isReachableImage)
+        return candidates.firstOrNull { isArticleImageUrl(it) && isReachableImage(it) }
     }
 
     private fun discoverImageCandidates(articleUri: URI): List<String> {
@@ -64,7 +64,8 @@ class OpenGraphArticleImageResolver(
     private fun isReachableImage(value: String): Boolean {
         val uri = runCatching { URI(value) }.getOrNull() ?: return false
         val response = fetch(uri, "image/avif,image/webp,image/jpeg,image/png,image/*", maxBytes = 64) ?: return false
-        return response.contentType.lowercase().startsWith("image/") && response.bytes.isNotEmpty()
+        return response.contentType.lowercase().startsWith("image/") && response.bytes.isNotEmpty() &&
+            isArticleImageUrl(response.uri.toString())
     }
 
     private fun fetch(start: URI, accept: String, maxBytes: Int): FetchResult? {
@@ -131,6 +132,16 @@ internal fun extractRepresentativeImageUrls(html: String, baseUri: URI): List<St
         .distinct()
         .take(8)
         .toList()
+}
+
+private val defaultImage = Regex(
+    """(?:^|[/_.-])(?:logo\d*|ci|favicon|no[-_]?image|placeholder|default|og[-_]?(?:logo|default))(?:$|[/_.-])""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun isArticleImageUrl(value: String): Boolean {
+    val uri = runCatching { URI(value) }.getOrNull() ?: return false
+    return isHttpUri(uri) && !defaultImage.containsMatchIn(uri.path.orEmpty())
 }
 
 internal fun isPublicHttpUri(uri: URI): Boolean {

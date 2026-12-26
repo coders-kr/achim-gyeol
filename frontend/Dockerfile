@@ -10,7 +10,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # `output: "export"` in next.config.ts → static site in ./out
-RUN pnpm build
+RUN pnpm build && node scripts/prepare-article-head.mjs
 
 FROM docker.io/library/nginx:1.27-alpine AS runner
 # Substitute these two variables and nothing else (so nginx's own

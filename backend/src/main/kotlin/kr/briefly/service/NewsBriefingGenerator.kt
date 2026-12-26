@@ -423,6 +423,11 @@ class NewsBriefingGenerator(
         check(stories.isNotEmpty() || edition.pipelineGenerated != true || edition.stories.isEmpty()) {
             "새 요약에서 제공 가능한 기사가 없어 기존 ${edition.stories.size}건을 유지합니다. 뉴스 공급원·요약 오류를 확인해 주세요."
         }
+        // Never overwrite a human correction with another automated pass.
+        val previousIds = edition.stories.mapNotNull { it.id }.toSet()
+        check(previousIds.isEmpty() || editionRepository.countCorrections(previousIds) == 0L) {
+            "정정 이력이 있는 발행판은 자동으로 다시 쓰지 않습니다."
+        }
         edition.lead = if (stories.isEmpty()) {
             "${coverageDate.monthValue}월 ${coverageDate.dayOfMonth}일 뉴스 수집은 완료했지만 자동 검증을 통과한 카드가 아직 없습니다. 원문 수집과 검증을 계속 진행하고 있습니다."
         } else {
@@ -452,12 +457,7 @@ class NewsBriefingGenerator(
         edition.editorialModel = editorialPass.model
         edition.editorialDurationMillis = editorialPass.durationMillis
         edition.editorialFallbackReason = editorialPass.fallbackReason
-        edition.stories.clear()
-        stories.forEachIndexed { index, story ->
-            story.displayOrder = index + 1
-            story.editorialState = editionState
-            edition.addStory(story)
-        }
+        edition.replaceStories(stories, editionState)
         editionRepository.save(edition)
 
         if (!coverage.targetMet) {
@@ -578,24 +578,42 @@ class NewsBriefingGenerator(
             "품질 게이트 탈락 sources=$independentSourceCount, factsChecked=$factsChecked, conflict=${summary.sourcesConflict}, reasons=${decision.reasons.joinToString()}"
         }
 
-        val headlineNeedsReview = headlineHasUnconfirmedFigure(summary.title, summary.oneLineSummary, citedFacts, articles)
-        val figureNeedsReview = headlineNeedsReview || hasUnconfirmedFigure(
-            listOf(summary.summary, summary.plainExplanation, summary.backgroundContext, summary.whyItMatters, summary.whatToWatch) +
-                citedFacts.map(CitedFact::statement),
-            citedFacts, articles,
-        )
+        val evidence = FigureEvidence(citedFacts, articles)
+        val unsafeTitle = evidence.needsReview(summary.title)
+        val unsafeLead = evidence.needsReview(summary.oneLineSummary)
+        val headlineNeedsReview = unsafeTitle || unsafeLead
+        val passages = buildList {
+            add("제목" to summary.title)
+            add("첫 문장" to summary.oneLineSummary)
+            citedFacts.forEachIndexed { index, fact -> add("본문 ${index + 1}번째 문장" to fact.statement) }
+            if (summary.summary != citedFacts.joinToString(" ") { it.statement }) add("요약" to summary.summary)
+            add("쉬운 설명" to summary.plainExplanation)
+            add("배경" to summary.backgroundContext)
+            add("영향" to summary.whyItMatters)
+            add("다음 확인 사항" to summary.whatToWatch)
+        }
+        val details = evidence.reviewDetails(passages)
+        val figureNeedsReview = details != null
+        // Never turn an unconfirmed numeric claim into a headline or push lead. Keep the
+        // whole alternative statement and only the reports supporting its figures.
+        val directFacts = citedFacts.map { it.copy(sourceIndexes = evidence.matchingIndexes(it)) }
+        val safeAlternative = directFacts.firstOrNull {
+            it.statement.length <= 300 && it.sourceIndexes.size >= 2 && !evidence.needsReview(it.statement)
+        }?.statement
+        val headline = if (unsafeTitle) safeAlternative ?: return null else summary.title.trim()
+        val lead = if (unsafeLead) safeAlternative ?: headline else summary.oneLineSummary.trim()
         val resolvedImage = imageResolver?.resolve(articles)
         val story = NewsStory(
             category = cluster.category,
-            title = summary.title.trim(),
+            title = headline,
             summary = summary.summary.trim(),
-            oneLineSummary = summary.oneLineSummary.trim(),
+            oneLineSummary = lead,
             whyItMatters = summary.whyItMatters.trim(),
             whatToWatch = summary.whatToWatch.trim().ifBlank { null },
             verificationStatus = if (figureNeedsReview && decision.status == VerificationStatus.VERIFIED) VerificationStatus.DEVELOPING else decision.status,
             qualityScore = if (figureNeedsReview) decision.score.coerceAtMost(79) else decision.score,
             displayOrder = 0,
-            uncertainty = evidenceCaution(summary.uncertainty, figureNeedsReview),
+            uncertainty = evidenceCaution(summary.uncertainty, figureNeedsReview, details),
             backgroundContext = summary.backgroundContext.trim(),
             plainExplanation = summary.plainExplanation.trim(),
             imageUrl = resolvedImage?.url,
@@ -611,7 +629,7 @@ class NewsBriefingGenerator(
                 ),
             )
         }
-        citedFacts.forEachIndexed { index, fact ->
+        directFacts.forEachIndexed { index, fact ->
             story.addClaim(NewsClaim(fact.statement, fact.sourceIndexes.joinToString(","), index + 1))
         }
         return EditorialStory(story, summary.importanceScore, cluster.rank, headlineNeedsReview)

@@ -116,7 +116,7 @@ for (const reader of readers) {
     const cells = table.getByRole("row").last().getByRole("cell");
     await expect(cells).toContainText(["15,000원", "10,000원"]);
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.getByRole("button", { name: "큰 글자" }).click();
+    await page.getByRole("button", { name: "크게" }).click();
     await page.addStyleTag({ content: "table :is(th, td) { font-size: 200% }" });
     await expect(table).toBeVisible();
     expect(await table.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);

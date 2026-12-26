@@ -41,15 +41,15 @@ test("archive separates loading, failure, and successful retry without fixture n
   });
   await page.goto("/archive/");
   await expect(page.getByText("지난 뉴스를 불러오고 있어요.")).toBeVisible();
-  await expect(page.locator(".edition-card")).toHaveCount(0);
+  await expect(page.locator("[data-edition]")).toHaveCount(0);
   await expect(page.getByText("청년 지원 통합 창구 개편")).toHaveCount(0);
   await expect.poll(() => Boolean(release)).toBe(true);
   release?.();
   await expect(page.locator("main").getByRole("alert")).toContainText("불러오지 못했어요");
-  await expect(page.locator(".edition-card")).toHaveCount(0);
+  await expect(page.locator("[data-edition]")).toHaveCount(0);
   await page.getByRole("button", { name: "다시 시도", exact: true }).click();
-  await expect(page.locator(".edition-card")).toHaveCount(1);
-  await expect(page.locator(".edition-card h2")).toHaveText(archiveEntry.lead);
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
+  await expect(page.locator("[data-edition] h2")).toHaveText(archiveEntry.headlines[0]);
 });
 
 test("archive distinguishes no published editions from filtered zero results", async ({ page }) => {
@@ -62,17 +62,23 @@ test("archive distinguishes no published editions from filtered zero results", a
   }
   await page.route("**/api/briefings", route => route.fulfill({ json: [emptyDay, archiveEntry] }));
   await page.reload();
-  await expect(page.locator(".edition-card a")).toHaveCount(1);
-  await expect(page.locator(".edition-card a")).toHaveAttribute("href", "/briefing/?date=2026-11-23");
-  await expect(page.locator(".archive-hero aside")).toContainText("1개");
-  await expect(page.getByRole("navigation", { name: "보관함 분야" }).getByRole("button")).toHaveText(["전체", "국제", "스포츠"]);
-  await expect(page.getByText("분야를 고르면 해당 분야가 포함된 날짜의 브리핑을 보여드려요.")).toBeVisible();
-  await page.getByRole("button", { name: "스포츠", exact: true }).click();
-  await expect(page.locator(".edition-card")).toHaveCount(1);
-  await page.getByRole("textbox", { name: "브리핑 검색" }).fill("없는검색어");
-  await expect(page.getByText("조건에 맞는 브리핑이 없습니다.")).toBeVisible();
+  await expect(page.locator("[data-edition] a")).toHaveCount(1);
+  await expect(page.locator("[data-edition] a")).toHaveAttribute("href", "/briefing/?date=2026-11-23");
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
+  await expect(page.locator("[data-edition] time")).toHaveAttribute("dateTime", archiveEntry.briefingDate);
+  const category = page.getByRole("combobox", { name: "분야" });
+  await page.route("**/api/briefings/search?*", route => {
+    const filters = new URL(route.request().url()).searchParams;
+    expect(filters.get("category")).toBe("스포츠");
+    const items = filters.get("q") ? [] : [{ id: 2, briefingDate: archiveEntry.briefingDate, title: archiveEntry.headlines[1], category: "스포츠" }];
+    return route.fulfill({ json: { items, nextCursor: null } });
+  });
+  await category.selectOption("스포츠");
+  await expect(page.locator("#archive-results h2")).toHaveText(archiveEntry.headlines[1]);
+  await page.getByRole("searchbox", { name: "전체 기사 제목 검색" }).fill("없는검색어");
+  await expect(page.getByText("조건에 맞는 기사가 없습니다.")).toBeVisible();
   await page.getByRole("button", { name: "필터 초기화" }).click();
-  await expect(page.locator(".edition-card")).toHaveCount(1);
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
 });
 
 test("archive rejects malformed API data instead of showing a fixture or crashing", async ({ page }) => {
@@ -81,7 +87,7 @@ test("archive rejects malformed API data instead of showing a fixture or crashin
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/archive/");
   await expect(page.locator("main").getByRole("alert")).toContainText("불러오지 못했어요");
-  await expect(page.locator(".edition-card")).toHaveCount(0);
+  await expect(page.locator("[data-edition]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -91,7 +97,7 @@ test("blocked storage never blocks public archive reads or pretends a bookmark i
     Storage.prototype.setItem = () => { throw new DOMException("blocked", "SecurityError"); };
   });
   await page.goto("/archive/");
-  await expect(page.locator(".edition-card")).toHaveCount(1);
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
   const save = page.getByRole("button", { name: "11월 23일 저장", exact: true });
   await save.click();
   await expect(page.getByRole("button", { name: "11월 23일 저장 해제", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -101,8 +107,8 @@ test("blocked storage never blocks public archive reads or pretends a bookmark i
 test("malformed stored bookmarks do not break archive filters", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("achim-gyeol-saved-editions", '{"unexpected":true}'));
   await page.goto("/archive/");
-  await expect(page.locator(".edition-card")).toHaveCount(1);
-  await page.getByRole("button", { name: "저장한 브리핑", exact: true }).click();
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
+  await page.getByRole("button", { name: "저장함", exact: true }).click();
   await expect(page.getByText("조건에 맞는 브리핑이 없습니다.")).toBeVisible();
 });
 
@@ -173,7 +179,9 @@ test("save locks duplicate clicks and restores the action after completion", asy
     return route.fulfill({ json: {} });
   });
   await page.goto("/preferences/");
-  await page.getByRole("button", { name: "설정 저장", exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  const save = page.getByRole("button", { name: "설정 저장", exact: true });
+  await expect(save).toBeEnabled();
+  await save.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(page.getByRole("button", { name: "저장 중…", exact: true })).toBeDisabled();
   await expect.poll(() => saves).toBe(1);
   release?.();
@@ -213,11 +221,44 @@ test("known device identity survives a later local write failure without fake lo
   expect(usedIdentity).toBe("existing-regression-device");
 });
 
+test("settings enable the first selection after local setup, without waiting for the network", async ({ page }) => {
+  let allowScript!: () => void;
+  let allowNetwork!: () => void;
+  const scripts = new Promise<void>(resolve => { allowScript = resolve; });
+  const network = new Promise<void>(resolve => { allowNetwork = resolve; });
+  await page.route(/\/_next\/static\/.*\.js(\?|$)/, async route => {
+    await scripts;
+    return route.continue();
+  });
+  await page.route("**/api/reader/preferences", async route => {
+    await network;
+    return route.fulfill({ json: serverSettings });
+  });
+  await page.goto("/preferences/", { waitUntil: "commit" });
+  const choice = page.getByRole("checkbox", { name: "내가 고른 주제·키워드" });
+  try {
+    await expect(choice).toBeDisabled();
+    await expect(page.getByRole("button", { name: "전체 데이터 삭제", exact: true })).toBeDisabled();
+    allowScript();
+    await choice.click();
+    await expect(choice).toBeChecked();
+    await expect(page.getByText(/저장된 설정을 확인하고 있어요/)).toBeVisible();
+    allowNetwork();
+    await expect(page.getByText(/저장된 설정을 확인하고 있어요/)).toBeHidden();
+    await expect(choice).toBeChecked();
+  } finally {
+    allowScript();
+    allowNetwork();
+  }
+});
+
 test("feature feedback recovers when local and online persistence both fail", async ({ page }) => {
   await page.route("**/api/reader/events", route => route.fulfill({ status: 503, json: {} }));
   await page.goto("/preferences/");
   const discovery = page.locator(".preference-block").filter({ hasText: "다음에 생기면 좋을 기능" });
   await discovery.getByRole("checkbox", { name: "내가 고른 주제·키워드" }).click();
+  await expect(discovery.getByRole("checkbox", { name: "내가 고른 주제·키워드" })).toBeChecked();
+  await expect(discovery.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("blocked", "SecurityError"); }; });
   await discovery.getByRole("button", { name: "관심 기능 저장" }).click();
   await expect(discovery.getByRole("status")).toContainText("저장하지 못했어요");
@@ -256,7 +297,7 @@ test("an archive request deadline leaves loading and permits retry", async ({ pa
   await page.goto("/archive/");
   await expect(page.locator("main").getByRole("alert")).toContainText("불러오지 못했어요");
   await page.getByRole("button", { name: "다시 시도", exact: true }).click();
-  await expect(page.locator(".edition-card")).toHaveCount(1);
+  await expect(page.locator("[data-edition]")).toHaveCount(1);
   expect(calls).toBe(2);
 });
 

@@ -1,290 +1,160 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  BellRing,
-  BookOpen,
-  Check,
-  CheckCircle2,
-  Clock3,
-  ChevronDown,
-  ExternalLink,
-  Newspaper,
-  RefreshCw,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-} from "lucide-react";
-import { DeliveryDeck } from "@/components/DeliveryDeck";
-import { StoryVisual } from "@/components/StoryVisual";
-import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
-import { SubscriptionExperience, SubscriptionTrigger } from "@/components/SubscriptionExperience";
-import { briefingCategoryOrder, demoBriefing, unavailableBriefing, type Briefing, type Story } from "@/lib/briefing";
+import Image from "next/image";
+import { useEffect, useState, type CSSProperties } from "react";
+import { ArrowRight, ChevronRight } from "lucide-react";
+import { SiteFooter, SiteHeader, NotificationLink } from "@/components/SiteChrome";
+import { ReportIssue } from "@/components/ReportIssue";
+import type { Briefing, Story } from "@/lib/briefing";
+import { confirmationLabel, editionSourceCount, newsPhotoUrl, validEditionDate } from "@/lib/daily-letter";
+import { coreStories, coverageDate, formatIssueDate, issueNotice, nextAlertLabel, storyHref } from "@/lib/edition";
+import { useReceivedEdition } from "@/lib/use-received-edition";
 
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+function useKoreaSchedule() {
+  const [now, setNow] = useState<Date>();
+  useEffect(() => {
+    let timer: number;
+    function sync() {
+      window.clearTimeout(timer);
+      setNow(new Date());
+      timer = window.setTimeout(sync, 60_000 - Date.now() % 60_000);
+    }
+    sync();
+    window.addEventListener("pageshow", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  return now;
+}
 
 export function BriefingApp() {
-  const [briefing, setBriefing] = useState<Briefing>(unavailableBriefing);
-  const [category, setCategory] = useState("전체");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [requestVersion, setRequestVersion] = useState(0);
-  const [notice, setNotice] = useState("오늘의 아침 뉴스를 불러오고 있어요.");
-  const [preferredCategories, setPreferredCategories] = useState<string[]>([]);
+  const { result, retry } = useReceivedEdition();
+  const now = useKoreaSchedule();
+  const edition = result.data?.productionReady && result.data.briefingDate && validEditionDate(result.data.briefingDate)
+    ? result.data : undefined;
+  const date = edition?.briefingDate;
+  const loading = result.state === "loading";
+  const unavailable = result.state === "error" || result.state === "invalid";
+  const coverage = date && (edition?.coverageDate && validEditionDate(edition.coverageDate) ? edition.coverageDate : coverageDate(date));
+  const notice = date && now ? issueNotice(date, now) : "";
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${apiBase}/api/briefings/today`, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error("briefing unavailable");
-        return response.json();
-      })
-      .then((data: Briefing) => {
-        setBriefing(data);
-        setLoadError(false);
-        setNotice(data.productionReady ? "" : "현재는 사용법을 보여드리는 화면 예시입니다. 준비된 뉴스는 평일 오전 7시 30분에 보내드립니다.");
-      })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setBriefing(unavailableBriefing);
-        setLoadError(true);
-        setNotice("오늘의 브리핑을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [requestVersion]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const stored = safeJsonParse<{ categories?: unknown }>(window.localStorage.getItem("achim-gyeol-reader-preferences"), {});
-      setPreferredCategories(Array.isArray(stored.categories) ? stored.categories.filter((value): value is string => typeof value === "string") : []);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    const params = new URLSearchParams(window.location.search);
+    const flag = ["ios-guide", "subscribe"].find(key => params.get(key) === "1");
+    if (flag) window.location.replace(base + "/preferences/?" + flag + "=1#notifications");
   }, []);
 
-  const stories = useMemo(
-    () => {
-      const editorialStories = briefing.stories.length <= 3 || preferredCategories.length === 0
-        ? briefing.stories
-        : [
-            ...briefing.stories.slice(0, 3),
-            ...briefing.stories.slice(3).sort((a, b) => Number(preferredCategories.includes(b.category)) - Number(preferredCategories.includes(a.category))),
-          ];
-      return category === "전체" ? editorialStories : editorialStories.filter((story) => story.category === category);
-    },
-    [briefing, category, preferredCategories],
-  );
-  const categories = useMemo(
-    () => ["전체", ...briefingCategoryOrder.filter((item) => briefing.stories.some((story) => story.category === item))],
-    [briefing.stories],
-  );
-
-  return (
-    <main className="page-shell landing-shell">
-      <SiteHeader />
-
-      <section className="landing-hero" id="top">
-        <div className="landing-hero-copy">
-          <span className="landing-kicker"><Sparkles size={15} /> 바쁜 사람을 위한 아침 뉴스 브리핑</span>
-          <h1>어제 뉴스를,<br /><em>평일 아침 한 번에.</em></h1>
-          <p>가장 중요한 3건부터 전체 흐름까지. 한 줄 결론, 쉬운 이해 포인트, 원문 출처를 한 화면에 정리해 드립니다.</p>
-          <div className="landing-hero-actions">
-            <SubscriptionTrigger className="landing-primary"><BellRing size={18} /> 무료 알림 받기</SubscriptionTrigger>
-            <Link className="landing-text-link" href="/briefing">오늘의 뉴스 읽기 <ArrowRight size={16} /></Link>
-          </div>
-          <div className="landing-promises">
-            <span><Check size={14} /> 회원가입 없음</span>
-            <span><Check size={14} /> 무료 이용</span>
-            <span><Check size={14} /> 원문 출처 제공</span>
-          </div>
+  return <div className="morning">
+    <a className="morning-skip" href="#archive">주요 뉴스로 건너뛰기</a>
+    <SiteHeader />
+    <main>
+      <div className="issue-mast" id="top" style={{ "--morning-horizon": "url(" + base + "/received-horizon.svg)" } as CSSProperties}>
+        <div>
+          <h1>{date ? <><time dateTime={date}>{formatIssueDate(date)}</time><small>발행</small></> : loading ? "아침결 뉴스를 불러오는 중" : "최근 발행 뉴스"}</h1>
+          <p className="issue-coverage">{date && coverage && <time dateTime={coverage}>
+            {coverage.slice(0, 4) === date.slice(0, 4) ? formatIssueDate(coverage).slice(6, -4) : formatIssueDate(coverage).slice(0, -4)} 보도 기준
+          </time>}</p>
+          <p className="issue-slot">다음 정기 알림 <strong>{now ? nextAlertLabel(now) : "평일 오전 7시 30분"}</strong> <span>한국 시간</span></p>
         </div>
-
-        <div className="landing-hero-visual" aria-label="아침결 알림과 뉴스 카드 예시">
-          <div className="hero-orbit hero-orbit-one" aria-hidden="true" />
-          <div className="hero-orbit hero-orbit-two" aria-hidden="true" />
-          <div className="phone-mockup">
-            <HeroNewsCarousel stories={briefing.stories} readMinutes={briefing.readMinutes} />
-          </div>
-          <div className="hero-floating-note"><ShieldCheck size={18} /><div><strong>출처까지 함께</strong><span>요약만 믿지 않아도 돼요</span></div></div>
+      </div>
+      <section className="front-edition" id="archive" aria-labelledby="edition-heading" tabIndex={-1} aria-busy={loading}>
+        <div className="edition-rule">
+          <h2 id="edition-heading">주요 뉴스</h2>
+          {loading ? <span aria-hidden="true">&nbsp;</span> : edition && date && <span>{result.state === "cached" ? "이 기기에 저장된 발행본" : notice}</span>}
         </div>
+        {result.state === "cached" && <p className="edition-retry" role="status">최신 발행 여부를 확인하지 못했어요. <button onClick={retry}>다시 확인</button></p>}
+        {loading ? <div className="issue-placeholder" role="status">기사를 불러오고 있어요.</div>
+          : edition && date && edition.stories.length > 0
+            ? <NewsFront briefing={edition} date={date} />
+            : <div className="issue-problem" role={unavailable ? "alert" : "status"}>
+              <h3>{unavailable ? "뉴스를 불러오지 못했어요." : "아직 읽을 수 있는 기사가 없어요."}</h3>
+              <p>{unavailable ? "연결을 확인한 뒤 다시 시도해 주세요." : "편집을 마친 기사가 발행되면 여기에 표시됩니다."}</p>
+              <button type="button" onClick={retry}>다시 시도</button>
+              <Link href="/archive/" prefetch={false}>지난 뉴스 보기</Link>
+            </div>}
       </section>
-
-      <section className="landing-proof" aria-label="서비스 핵심 특징">
-        <div><strong>07:30</strong><span>평일 아침 정규 도착</span></div>
-        <div><strong>TOP 3</strong><span>먼저 보는 핵심 뉴스</span></div>
-        <div><strong>10+</strong><span>하루의 주요 흐름</span></div>
-        <div><strong>0원</strong><span>회원가입 없이 무료</span></div>
-      </section>
-
-      <section className="how-section" id="how-it-works">
-        <div className="landing-section-heading">
-          <span>HOW IT WORKS</span>
-          <h2>아침결은 이렇게 도착해요</h2>
-          <p>설정은 한 번만. 그다음부터는 전날의 중요한 흐름을 평일 아침 가볍게 확인하세요.</p>
+      <section id="how-it-works" className="morning-reminder">
+        <div>
+          <h2>평일 아침 7시 30분에 받아보세요</h2>
+          <p>알림을 누르면 그날 발행한 뉴스가 열립니다. 주말에는 알림을 보내지 않아요.</p>
         </div>
-        <div className="how-grid">
-          <article><div className="how-icon mint"><Clock3 /></div><small>01 · 핵심만</small><h3>중요한 흐름을 골라 드려요</h3><p>정책·경제·금융부터 문화·스포츠·e스포츠까지, 하루를 시작하기 전에 알아야 할 소식을 분야별로 담습니다.</p></article>
-          <article><div className="how-icon violet"><BookOpen /></div><small>02 · 읽기 쉽게</small><h3>배경부터 의미까지 풀어드려요</h3><p>낯선 용어와 배경은 일상어로 풀고, 무엇이 달라지는지와 관련 원문을 함께 보여드립니다.</p></article>
-          <article><div className="how-icon yellow"><Smartphone /></div><small>03 · 평일 아침</small><h3>오전 7시 30분에 받아요</h3><p>휴대폰 알림을 누르면 큰 글자로 정리된 뉴스 전용 화면이 바로 열립니다. 주말에는 알림을 쉬어요.</p></article>
+        <NotificationLink className="morning-cta" />
+      </section>
+      <section className="morning-guidance" aria-label="이용 안내">
+        <div>
+          <h2>아침결의 편집 원칙</h2>
+          <p>전날 보도에서 생활에 미치는 영향과 시급성을 살펴 주요 뉴스를 고릅니다. 출처가 많은 순서와는 다를 수 있어요.</p>
+          <p>문장의 근거와 관련 보도를 구분하고, 추가로 확인할 부분과 정정한 내용을 기사에 남깁니다.</p>
+          <Link href="/trust/" prefetch={false}>서비스 원칙 보기 <ChevronRight size={17} aria-hidden="true" /></Link>
+          {edition && <ReportIssue key={edition.id} stories={edition.stories} />}
+        </div>
+        <div>
+          <h2>자주 묻는 질문</h2>
+          <details><summary>지난 기사도 찾을 수 있나요?</summary>
+            <p>지난 뉴스에서 기사 제목을 검색하거나 발행일과 분야를 선택하세요.</p>
+            <Link href="/archive/" prefetch={false}>지난 뉴스 검색 <ChevronRight size={17} aria-hidden="true" /></Link>
+          </details>
+          <details><summary>알림은 무료인가요?</summary><p>회원가입이나 결제 없이 이 기기에서 받을 수 있습니다. 기기별로 등록하고 언제든 해지할 수 있어요.</p></details>
+          <details><summary>아이폰에서 알림을 받으려면요?</summary><p>Safari에서 홈 화면에 아침결을 추가한 뒤, 추가한 아이콘으로 열어 알림을 허용하세요.</p>
+            <Link href="/preferences/?ios-guide=1#notifications" prefetch={false}>설치 방법 보기 <ChevronRight size={17} aria-hidden="true"/></Link>
+          </details>
+          <details><summary>기사에 오류가 있으면 어떻게 하나요?</summary><p>기사 안의 ‘오류 신고’에서 문제가 된 문장을 알려주세요. 신고를 저장하면 접수 안내가 표시됩니다.</p></details>
         </div>
       </section>
-
-      <DeliveryDeck briefing={briefing} />
-
-      <section className="archive-section" id="archive">
-        <div className="landing-section-heading split-heading">
-          <div><span>TODAY&apos;S BRIEFING</span><h2>오늘 아침, 이 뉴스부터</h2></div>
-          <p>짧게 읽고 더 궁금한 뉴스만 원문으로 이어서 확인할 수 있습니다.</p>
-        </div>
-        <nav className="archive-nav" aria-label="뉴스 분야">
-          {categories.map((item) => <button key={item} className={category === item ? "active" : ""} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
-        </nav>
-        {preferredCategories.length > 0 && <div className="archive-personalized-note" role="status"><Sparkles size={14} /><span><strong>내 관심 분야를 먼저 보여드려요</strong><small>{preferredCategories.slice(0, 3).join(" · ")}</small></span></div>}
-        <div className="story-list">
-          {loading ? <LoadingRows /> : loadError ? <div className="empty briefing-error" role="alert"><strong>오늘의 브리핑을 불러오지 못했어요.</strong><span>실제 뉴스 대신 예시 데이터를 보여주지 않습니다.</span><button type="button" onClick={() => setRequestVersion((version) => version + 1)}>다시 시도</button></div> : stories.length ? stories.slice(0, 4).map((story, index) => <StoryRow key={story.id} story={story} index={index + 1} personalized={preferredCategories.includes(story.category)} onNotice={setNotice} />) : <div className="empty">오늘 이 분야에 선정된 브리핑은 없습니다.</div>}
-        </div>
-        <div className="archive-more"><Link href="/archive">지난 브리핑 전체 보기 <ArrowRight size={15} /></Link></div>
-      </section>
-
-      <section className="trust-strip">
-        <div><span>WHY ACHIMGYEOL</span><h2>바쁜 아침에도<br />중요한 뉴스는 놓치지 않게</h2><p>핵심은 짧게 읽고, 더 궁금한 내용은 함께 제공되는 원문으로 바로 이어서 확인할 수 있습니다.</p><Link href="/trust">서비스 원칙 보기 <ArrowRight size={15} /></Link></div>
-        <ol>
-          <li><ShieldCheck /><div><strong>핵심부터 한눈에</strong><span>한 줄 결론과 알아야 할 점을 먼저 보여드립니다.</span></div></li>
-          <li><BookOpen /><div><strong>원문을 바로 확인</strong><span>모든 뉴스 카드에 언론사와 원문 링크를 표시합니다.</span></div></li>
-          <li><RefreshCw /><div><strong>오류는 바로 수정</strong><span>잘못된 내용을 발견하면 알리고 바로잡습니다.</span></div></li>
-        </ol>
-      </section>
-
-      <section className="faq-section">
-        <div className="landing-section-heading"><span>FAQ</span><h2>자주 묻는 질문</h2></div>
-        <div className="faq-list">
-          <details open><summary>아침결은 무료인가요?</summary><p>네. 현재 회원가입과 결제 없이 무료로 이용할 수 있으며, 도네이트·유료 구독 기능도 사용하지 않습니다.</p></details>
-          <details><summary>어떤 뉴스가 오나요?</summary><p>정책·경제·사회·국제·테크·생활·문화·스포츠·e스포츠에서 하루를 시작하기 전에 알아야 할 중요한 소식을 골라 다음 날 아침에 보내드립니다.</p></details>
-          <details><summary>아이폰에서도 알림을 받을 수 있나요?</summary><p>네. Safari에서 아침결을 홈 화면에 추가한 뒤 홈 화면 아이콘으로 열고 ‘이 기기에 알림 등록’을 누르면 됩니다.</p></details>
-          <details><summary>언제 받아볼 수 있나요?</summary><p>한 번 알림을 등록하면 평일 오전 7시 30분(한국 시간)에 받아볼 수 있습니다. 토요일과 일요일에는 알림을 보내지 않습니다.</p></details>
-        </div>
-      </section>
-
-      <section className="closing-cta">
-        <div><span>내일부터 시작해요</span><h2>어제의 뉴스를<br />아침 한 번으로 끝내세요.</h2><p>30초면 설정이 끝납니다. 회원가입 없이 이 기기에 바로 등록하세요.</p></div>
-        <SubscriptionTrigger className="landing-primary light"><BellRing size={18} /> 무료 알림 받기</SubscriptionTrigger>
-      </section>
-
-      <SiteFooter />
-      <SubscriptionExperience onNotice={setNotice} />
-
-      {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")}>확인</button></div>}
     </main>
-  );
+    <SiteFooter />
+  </div>;
 }
 
-function HeroNewsCarousel({ stories, readMinutes }: { stories: Story[]; readMinutes: number }) {
-  const previewStories = useMemo(() => (stories.length ? stories : demoBriefing.stories).slice(0, 5), [stories]);
-  const hasLiveStories = stories.length > 0;
-  const [cycle, setCycle] = useState(0);
-  const [visible, setVisible] = useState(true);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const signature = previewStories.map((story) => story.id).join(":");
-  const activeIndex = previewStories.length ? cycle % previewStories.length : 0;
-  const previousIndex = cycle > 0 && previewStories.length ? (cycle - 1) % previewStories.length : -1;
-
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.35 });
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!visible || previewStories.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") setCycle((current) => current + 1);
-    }, 4800);
-    return () => window.clearInterval(timer);
-  }, [previewStories.length, visible, signature]);
-
-  return (
-    <div ref={rootRef} className="hero-auto-carousel" aria-label="중요 뉴스가 자동으로 넘어가는 미리보기" aria-live="off">
-      <div className="phone-status">
-        <span>7:30</span>
-        <span className="hero-slide-dots" aria-hidden="true">
-          {previewStories.map((story, index) => <i key={`${story.id}-dot`} className={index === activeIndex ? "active" : ""} />)}
-        </span>
-      </div>
-      <div className="push-mockup">
-        <div className="push-app-icon"><Newspaper size={19} /></div>
-        <div><strong>아침결</strong><span>지금</span><p>{hasLiveStories ? `어제 핵심 뉴스 ${stories.length}건이 도착했어요` : "예시 뉴스 카드 미리보기"}</p></div>
-      </div>
-      <div className="hero-news-window">
-        {previewStories.map((story, index) => {
-          const state = index === activeIndex ? "active" : index === previousIndex ? "leaving" : "waiting";
-          return (
-            <article key={`${story.id}-${index}`} className={`hero-news-card ${state}`} aria-hidden={state !== "active"}>
-              <StoryVisual story={story} variant="hero" priority={index === 0} />
-              <div><span>{story.category}</span><b>원문 포함</b></div>
-              <h2>{story.title}</h2>
-              <p>{story.summary}</p>
-              <footer><span>약 {readMinutes}분</span><span>출처 {story.sources.length}개</span></footer>
-            </article>
-          );
-        })}
-      </div>
-    </div>
-  );
+function NewsFront({ briefing, date }: { briefing: Briefing; date: string }) {
+  const stories = coreStories(briefing);
+  return <>
+    {!stories.length ? <p className="edition-retry">추가 확인이 필요한 뉴스는 전체 목록에서 확인할 수 있어요.</p> :
+      <ol className="issue-leads" data-count={stories.length}>
+        {stories.map((story, index) => <li key={story.id}>
+          <FrontStory story={story} date={date} index={index} />
+        </li>)}
+      </ol>}
+    <Link className="all-news-link" prefetch={false} href={"/briefing/?date=" + date}>
+      전체 뉴스 읽기 <span>{briefing.stories.length}건</span><ArrowRight size={19} aria-hidden="true"/>
+    </Link>
+  </>;
 }
 
-function StoryRow({ story, index, personalized = false, onNotice }: { story: Story; index: number; personalized?: boolean; onNotice: (message: string) => void }) {
-  const verified = story.verificationStatus === "VERIFIED";
-  const evidenceReady = story.evidenceAvailable && Boolean(story.claims?.length);
-  const featuredLayout = index === 1 && Boolean(story.imageUrl);
-  return (
-    <article className={`story-row${featuredLayout ? " story-row-featured" : ""}`}>
-      <div className="story-index">{String(index).padStart(2, "0")}</div>
-      <div className="story-body">
-        <div className="story-card-main">
-          <StoryVisual story={story} variant="row" />
-          <div className="story-card-copy">
-            <div className="story-kicker"><span className="category">{story.category}</span>{personalized && <span className="story-personalized"><Sparkles size={12} /> 맞춤 추천</span>}<span className={verified && evidenceReady ? "verified" : "verified developing"}><CheckCircle2 size={13} />{evidenceReady ? (verified ? "출처 보기" : "내용 확인 중") : "원문 제공"}</span></div>
-            <h3>{story.title}</h3>
-            <div className="story-conclusion"><strong>한 줄 결론</strong><p>{story.oneLineSummary || firstSentence(story.summary)}</p></div>
-            <div className="story-easy"><strong>이해 포인트</strong><p>{story.plainExplanation || story.summary}</p></div>
-            <details className="story-details">
-              <summary><span>핵심 내용과 맥락</span><ChevronDown size={16} aria-hidden="true" /></summary>
-              <div className="story-details-content">
-                <div className="story-summary"><strong>핵심 내용</strong>{evidenceReady ? <ul>{story.claims!.slice(0, 3).map((claim, claimIndex) => {
-                  const sourceNumbers = claim.sources.map((source) => story.sources.findIndex((item) => item.url === source.url) + 1).filter((number) => number > 0);
-                  return <li key={`${claim.statement}-${claimIndex}`}>{claim.statement}{sourceNumbers.length > 0 && <small> [{sourceNumbers.join("·")}]</small>}</li>;
-                })}</ul> : <p className="summary">{story.summary}</p>}</div>
-                {story.whyItMatters && <div className="why"><strong>알아야 할 것</strong><span>{story.whyItMatters}</span></div>}
-                {story.uncertainty && <div className="story-uncertainty"><strong>더 지켜볼 내용</strong><span>{story.uncertainty}</span></div>}
-              </div>
-            </details>
-          </div>
+function FrontStory({ story, date, index }: { story: Story; date: string; index: number }) {
+  const [failed, setFailed] = useState(false);
+  const photo = failed ? null : newsPhotoUrl(story.imageUrl);
+  const count = editionSourceCount(story);
+  const status = confirmationLabel(story);
+  const caution = story.uncertainty?.trim();
+  const focus = !status && caution && caution.length <= 130 ? caution
+    : !status && story.summary !== story.title ? story.summary : "";
+  const publisher = story.imagePublisher?.trim();
+  return <article>
+    <Link href={storyHref(date, story.id)} prefetch={false} className="front-story">
+      <div className="front-copy">
+        <div className="front-category">
+          <span aria-hidden="true">0{index + 1}</span>{story.category}
+          {status && <span className="front-caution">{status}</span>}
         </div>
-        <div className="source-row">
-          <span>출처 {story.sources.map((source) => source.publisher).join(" · ")}</span>
-          <div className="story-actions">
-            <button type="button" aria-label="오류 신고" onClick={() => onNotice("오류 신고를 기록했어요. 검수 대기열에서 확인하겠습니다.")}><RefreshCw size={15} /></button>
-            <a aria-label="첫 번째 원문 열기" href={story.sources[0]?.url ?? "#"} target="_blank" rel="noreferrer">원문 <ExternalLink size={14} /></a>
-          </div>
-        </div>
+        <h3>{story.title}</h3>
+        {!index && focus && <p className="front-summary">{focus === caution && <strong>확인할 점 </strong>}{focus}</p>}
+        <p className="front-credit">
+          {photo && publisher ? <>사진 {publisher}{count > 0 && <span>출처 {count}곳</span>}</>
+            : <>{story.sources[0]?.publisher}{count > 1 && " 외 " + (count - 1) + "곳"}</>}
+        </p>
       </div>
-    </article>
-  );
-}
-
-function firstSentence(summary: string) {
-  return summary.trim().split(/(?<=[.!?])\s+/)[0] || summary;
-}
-
-function safeJsonParse<T>(value: string | null, fallback: T): T {
-  if (!value) return fallback;
-  try { return JSON.parse(value) as T; } catch { return fallback; }
-}
-
-function LoadingRows() {
-  return <>{[1, 2, 3].map((item) => <div className="story-row loading-row" key={item}><div className="story-index">0{item}</div><div className="story-body"><div className="skeleton short" /><div className="skeleton title" /><div className="skeleton copy" /></div></div>)}</>;
+      {photo && <figure>
+        <Image unoptimized src={photo} alt="" width={420} height={252}
+          loading="eager" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      </figure>}
+    </Link>
+  </article>;
 }

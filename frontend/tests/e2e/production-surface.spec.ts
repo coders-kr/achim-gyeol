@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test("landing page communicates the service without internal operations", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /어제 뉴스를/ })).toBeVisible();
-  await expect(page.getByText("꼭 필요한 뉴스를 한눈에", { exact: true })).toBeVisible();
-  await expect(page.getByText("오전 7:30", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "주요 뉴스", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "아침결의 편집 원칙" })).toBeVisible();
+  await expect(page.locator(".issue-slot")).toContainText("오전 7시 30분");
   await expect(page.getByText(/API 키/)).toHaveCount(0);
   await expect(page.getByText(/오전 1시/)).toHaveCount(0);
 });
@@ -136,8 +136,8 @@ test("news reader shows an available article image and accessible context", asyn
   await expect(page.getByRole('heading', { name: '쉽게 풀어 보면' })).toBeVisible();
   await expect(page.getByText('한국은행은 물가와 경기 상황을 살펴 기준금리를 정합니다.')).toBeVisible();
   const fontSize = page.getByRole('group', { name: '글자 크기' });
-  await fontSize.getByRole('button', { name: '큰 글자', exact: true }).click();
-  await expect(fontSize.getByRole('button', { name: '큰 글자', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await fontSize.getByRole('button', { name: '크게', exact: true }).click();
+  await expect(fontSize.getByRole('button', { name: '크게', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/대출 이자와 예금 금리의 기준이 달라질 수 있습니다/).first()).toBeVisible();
   await page.getByRole('link', { name: '기사 목록으로', exact: true }).click();
   await expect(page).toHaveURL(/#mail-contents$/);

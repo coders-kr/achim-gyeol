@@ -13,6 +13,32 @@ export function explainHeadline(story: Story) {
   };
   if (["VERIFIED", "DEVELOPING"].includes(story.verificationStatus)) {
     const { title, summary } = story;
+    // Clarify the scope of a published phrase. These notes never estimate
+    // a missing value or assume an outcome beyond the reported action.
+    if (/기온.*전망/u.test(title) && /눈이 내릴 전망/u.test(summary) && /예보/u.test(summary)) return {
+      heading: "이 지역에 실제로 눈이 내렸나요?",
+      text: "‘전망’은 보도 당시의 예보예요. 어느 곳에 눈이 얼마나 내렸는지는 이후 관측한 기록을 봐야 알 수 있어요.",
+    };
+    if (/한미 정상회담.*후속 대응/u.test(title) && /대미 현안 회의/u.test(summary) && /후속 대응을 논의/u.test(summary)) return {
+      heading: "두 회의는 어떻게 다른가요?",
+      text: "정상회담은 두 나라 정상이 만난 자리예요. 현안 회의는 회담이 끝난 뒤 우리 정부가 대응 방향을 검토한 자리예요. 후속 논의만으로 두 나라가 합의했다고 볼 수는 없어요.",
+    };
+    if (/휴전/u.test(title) && /휴전에 들어갔다/u.test(summary) && /휴전 직전까지/u.test(summary)) return {
+      heading: "공격은 언제 있었나요?",
+      text: "‘휴전 직전’은 휴전이 시작되기 전을 가리켜요. 이때 공격이 있었다는 보도만으로 휴전에 들어간 뒤에도 공격이 이어졌다고 볼 수는 없어요.",
+    };
+    if (/소비자심리지수/u.test(title) && /개월 만에 최저/u.test(summary) && /달째 하락/u.test(summary)) return {
+      heading: "‘최저’와 ‘하락’의 기간이 왜 다를까요?",
+      text: "‘몇 개월 만에 최저’는 이번 지수를 이전 값들과 비교한 결과예요. ‘몇 달째 하락’은 전월보다 낮아진 달이 얼마나 연속해서 이어졌는지를 말해요.",
+    };
+    if (/의혹.*조사/u.test(title) && /의혹으로.*조사받았다/u.test(summary) && /피의자로 출석/u.test(summary)) return {
+      heading: "이번에 확인된 건 어디까지인가요?",
+      text: "이 보도는 의혹을 조사하는 단계에서 나온 소식이에요. 조사에 얼마나 오래 응했는지가 의혹이 사실인지를 말해 주지는 않아요.",
+    };
+    if (/일몰법/u.test(title) && /일몰법안.*연내 처리가 불투명/u.test(summary) && /앞서.*개정안을 처리/u.test(summary)) return {
+      heading: "‘연내 처리’는 어떤 뜻인가요?",
+      text: "기사에서 말한 연내는 보도가 나온 해의 말까지예요. 한 개정안을 처리한 것과 나머지 법안을 그때까지 처리할 수 있을지는 별개의 문제예요.",
+    };
     if (/포로 교환/u.test(title) && /개전 이후.{0,30}귀환한 포로/u.test(summary)) return {
       heading: "귀환한 포로 수는 언제부터 센 건가요?",
       text: "‘개전 이후’는 전쟁이 시작된 때부터라는 뜻이에요. 그동안 돌아온 사람을 모두 합친 수와 이번 교환으로 돌아오는 인원을 구분해서 읽어야 해요.",

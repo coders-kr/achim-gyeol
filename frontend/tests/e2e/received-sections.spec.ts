@@ -29,7 +29,7 @@ test("edition sections reflect actual counts and preserve editorial order, story
   await expect(rows.first()).toHaveAttribute("data-lead", "false");
   const opener = page.locator("#received-story-8102");
   await opener.press("Enter");
-  await expect(page).toHaveURL(/date=2026-09-16#news-8102$/);
+  await expect(page).toHaveURL(/date=2026-09-16&story=8102#news-8102$/);
   await page.getByRole("link", { name: "뉴스 목록", exact: true }).press("Enter");
   await expect(opener).toBeFocused();
   await expect(section).toHaveValue("문화");
@@ -37,7 +37,7 @@ test("edition sections reflect actual counts and preserve editorial order, story
   await expect(section).toBeFocused();
   await expect(rows).toHaveCount(19);
   await expect(rows.first()).toHaveAttribute("data-lead", "true");
-  await expect(rows.last()).toHaveAttribute("href", "#news-8118");
+  await expect(rows.last()).toHaveAttribute("href", url + "&story=8118#news-8118");
 });
 
 test("a single subject needs no filter and retains the full edition", async ({ page }) => {

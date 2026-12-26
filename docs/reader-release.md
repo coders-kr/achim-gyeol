@@ -1,0 +1,53 @@
+# 아침결의 아침 읽기와 발행 검증
+
+2026년 12월 27일 · [운영 첫 화면](https://morningnews.coders.kr/) · [화면 설계](../design.md) · [서버 계약과 변경 이력](../backend/README.md) · [실행 방법](../README.md)
+
+## 한 편을 읽고 돌아오는 과정
+
+| 화면 | 바뀐 점 | 확인하는 방법 |
+| --- | --- | --- |
+| [홈](https://morningnews.coders.kr/) | 최근 발행일과 보도 기준일, 다음 정기 알림을 따로 표시한다. 확인된 제목을 최대 세 건 보여 준다. | 주말에는 마지막 평일의 날짜와 다음 정기 알림을 읽는다. 홍보물을 넘기지 않고 제목으로 들어갈 수 있어야 한다. |
+| [전체 뉴스](https://morningnews.coders.kr/briefing/)와 [받은 뉴스](https://morningnews.coders.kr/briefing/delivery/) | 두 주소에서 검색·분야·정렬과 이어 읽기를 쓴다. 핵심 선정과 출처 수 정렬을 분리한다. | 기사 ID가 목록에 한 번씩 나타나는지 확인한다. 기사를 열고 돌아오면 필터와 정렬, 목록 위치와 키보드 초점이 복원돼야 한다. |
+| [기사](https://morningnews.coders.kr/briefing/?date=2026-12-25&story=4559#news-4559) | 본문에서 바로 문장별 근거로 이동한다. 관련 보도와 추가 확인 사항, 정정 전후와 이유를 구분한다. | 제목과 사진을 자르지 않는다. 사진을 못 불러와도 기사와 원문이 있어야 한다. 주소창과 공유 주소에서 발행일과 기사 ID를 대조한다. |
+| [지난 뉴스](https://morningnews.coders.kr/archive/) | 날짜별 미리보기는 최대 다섯 제목을 보여 준다. 제목 검색은 공개된 전체 기사에서 찾는다. | 12월 25일자 ‘한미 정상회담’이 당일 검색과 지난 뉴스에서 각각 한 건으로 나오며 같은 기사로 연결돼야 한다. |
+| [알림과 읽기 설정](https://morningnews.coders.kr/preferences/#notifications) | 이 기기의 등록 상태, 다음 발송, 테스트·해지·재등록을 한곳에 둔다. | 등록 여부에 맞는 버튼과 권한 차단·iPhone 안내를 확인한다. 관심 분야와 분량을 저장해도 해지한 알림이 되살아나지 않아야 한다. |
+| [서비스 원칙](https://morningnews.coders.kr/trust/)과 신고 | 선별·검증 범위와 정정 절차를 밝힌다. 홈과 두 기사 화면에서 같은 신고 양식을 쓴다. | 저장 응답을 확인하면 접수를 안내한다. 실패할 때 입력을 보존하고 같은 내용을 재전송해도 한 건으로 남아야 한다. |
+
+## 편집과 표시의 한계
+
+- 발행일은 한국 달력의 날짜다. 보도 기준일은 그 전날이다. 다음 정기 알림은 평일 오전 7시 30분 일정으로, 실제 도착을 약속하는 시각이 아니다. 당일 판이 비어 있다면 홈에서 최근 공개판을 본다. 날짜를 지정한 링크에서는 다른 날짜의 판으로 바꾸지 않는다.
+- 핵심 세 건은 근거를 갖춘 기사 중 편집 순서로 고른다. 수를 맞추려고 미확인 주장을 되살리지 않는다. 출처 수가 기사 신뢰도나 독립 취재 횟수를 뜻하지 않는다.
+- 같은 주제라도 제목·본문과 다른 정보를 주는 해설만 남긴다. 직접 근거가 없으면 관련 보도를 문장별 근거로 세지 않는다. 수치별 대조 기록이 없는 과거 기사는 대조할 표현과 기록의 한계를 알린다. 어떤 값이 틀렸다고 추정하지 않는다.
+- 등록과 권한은 기기에 따라 달라진다. 실기기의 잠금 화면이나 운영체제의 전달 지연은 브라우저 모의 시험만으로 판단할 수 없다. 오프라인에서는 해당 기기에 남은 발행본만 읽을 수 있다.
+
+## 변경 경로
+
+| 범위 | 주요 파일 |
+| --- | --- |
+| 날짜와 첫 화면 | [edition.ts](../frontend/lib/edition.ts), [BriefingApp.tsx](../frontend/components/BriefingApp.tsx), [landing.css](../frontend/app/landing.css) |
+| 기사 탐색과 본문 | [NewsEditionIndex.tsx](../frontend/components/NewsEditionIndex.tsx), [ReceivedBriefing.tsx](../frontend/components/ReceivedBriefing.tsx), [ArticleBody.tsx](../frontend/components/ArticleBody.tsx), [StoryNotes.tsx](../frontend/components/StoryNotes.tsx) |
+| 검색·신고·기기 | [ReaderArchive.tsx](../frontend/components/ReaderArchive.tsx), [ReportIssue.tsx](../frontend/components/ReportIssue.tsx), [PushControls.tsx](../frontend/components/PushControls.tsx), [PreferenceCenter.tsx](../frontend/components/PreferenceCenter.tsx) |
+| 데이터와 편집 | [조회와 접수](../backend/src/main/kotlin/kr/briefly/service/BriefingService.kt), [공개 근거](../backend/src/main/kotlin/kr/briefly/service/ReaderEvidence.kt), [제목과 본문 대조](../backend/src/main/kotlin/kr/briefly/service/EditorialEvidence.kt), [V9](../backend/src/main/resources/db/migration/V9__reader_queries_and_corrections.sql) |
+| 공유와 오프라인 | [기사 메타데이터](../backend/src/main/kotlin/kr/briefly/web/ArticleHeadController.kt), [nginx](../frontend/nginx.conf.template), [빌드 시 저장 목록](../frontend/scripts/prepare-offline.mjs), [서비스 워커](../frontend/public/sw.js) |
+
+## 재현 방법
+
+공유 주소는 기사별 제목과 설명, 발행일과 ID를 포함한다. 대표 이미지는 [제호와 아침 풍경](../frontend/public/og-morning.png)을 사용한다. 새로 만들 때에는 Chromium을 설치한 뒤 `frontend`에서 `node scripts/render-social-card.mjs`를 실행한다. 운영 빌드는 저장된 이미지를 바로 사용한다. 화면에 나온 기사 사진이나 승인 여부를 공유용 그림에 임의로 넣지 않는다.
+
+1. [개발 환경과 실행 명령](../README.md#실행검증운영-구성)에 따라 백엔드 검증, 프런트엔드 린트·단위 검사·정적 빌드·Playwright 검사를 실행한다. 운영용 키와 DB를 쓰지 않는다.
+2. [서버 통합 검사](../backend/src/test/kotlin/kr/briefly/ArchiveLookupTest.kt)에서 보류·미래 판, 최근 발행 실패, 검색 경계, 신고 저장과 동시 재시도를 확인한다. [브라우저 검사](../frontend/tests/e2e/)에서는 입력, 권한, 주소 이동과 복구까지 확인한다.
+3. 360×800, 390×844, 768×1024, 1440×900에서 긴 제목과 조작부를 본다. Tab·Shift+Tab·Enter·Space·Escape로 조작한다. 사진·글꼴 지연, 글자 두 배, 빈 검색, 실패 뒤 재시도, 첫 방문 후 연결 끊김을 따로 확인한다.
+4. 운영 반영 후에는 실제 기사와 보관함을 읽고 공유 주소와 서버가 응답한 제목을 대조한다. 운영 신고·알림 발송·자료 삭제는 검증에 사용하지 않는다. 문제 발생 시 V9의 칼럼 확장과 인덱스는 보존한다. 호환 버전을 재배포한 뒤 공개 조회와 기존 링크부터 확인한다.
+
+## 12월 27일 검증 기록
+
+운영용 발송과 신고, 데이터 삭제는 시험에 쓰지 않았다. 본문·설정·알림·신고의 빈 상태나 실패는 격리된 환경에서만 만들었다.
+
+- **발행 자료와 DB** — JDK 21과 Maven의 `clean verify`에서 H2를 포함해 156건이 통과했다. 별도로 PostgreSQL 17.12의 로컬 인스턴스에 공개 발행본 두 개를 넣고 Spring Boot와 nginx를 연결했다. V9 적용 전후에 기사 16건, 출처와 근거 행의 수를 대조했다. 25일자 기사 6건의 ID와 요약, 출처 URL 26개가 유지됐다.
+- **검색과 접수** — 12월 25일의 미리보기 5건에 없는 4559번이 두 검색 경로에서 한 건씩 나왔다. 2건씩 3쪽을 넘겨 6건을 중복 없이 조회했다. 같은 신고 8개를 동시에 보내 모두 204 응답을 받고 저장된 한 건을 조회했다. 601자 본문은 거부했고, 내용이 다른 신고는 따로 저장됐다. 홈·일반·받은 기사에서 응답 유실 뒤 재시도도 확인했다.
+- **읽기 깊이와 관심 분야** — 같은 기사에서 빠르게는 본문 한 단락, 기본은 두 단락, 깊게는 두 단락과 바로 읽는 근거 링크 4개였다. 분량별 문단 수는 기사마다 달라진다. 금융을 고른 기기에서 핵심 순서 4554·4557·4559가 유지되고 후속 첫 기사가 금융 4556으로 바뀌었다.
+- **조작과 화면** — 최종 빌드에서 네 폭에 걸쳐 화면 80개를 캡처했다. 글자 두 배와 키보드 이동, 설정 저장·권한 차단·iPhone 안내를 별도로 확인했다. 자동 접근성 검사에서는 360px·1440px의 20개 장면에서 axe-core가 지적한 위반이 없었다. 스크린 리더를 사용하는 실제 독자 검증은 포함하지 않았다.
+- **성능** — 홈에서 연 기사, 직접 연 기사, 목록, 알림에서 연 기사를 각 네 폭에서 확인했다. 글꼴·사진·응답을 늦춘 16가지 조건에서 사용자 입력 직후를 제외한 화면 이동 점수 합의 최댓값은 0.0595였다. 로컬 정적 서버에 요청 100건을 동시에 최대 10건씩 보냈다. 실패는 없었고 응답 시간의 95번째 백분위는 142ms였다. 운영 서버 부하 시험은 하지 않았다.
+- **업데이트와 오프라인** — 로컬 Chromium에서 첫 방문 직후 연결을 끊고 홈과 두 기사의 저장본, 다시 연결한 뒤 최신 조회를 확인했다. 기존 v12 서비스 워커를 먼저 설치한 별도 브라우저에서 새 버전을 활성화하고 같은 검사를 반복했다. 이전 셸 캐시가 정리됐고 보관한 날짜와 관심 분야, 읽기 분량, 큰 글자 설정과 다른 이름의 캐시는 그대로 남았다.
+
+이는 지정한 발행본과 시험 환경에서 관찰한 결과다. 실기기 알림 수신, 실제 독자의 체감 속도, 모든 기사의 사실관계에 대한 보증으로 확대하지 않는다.

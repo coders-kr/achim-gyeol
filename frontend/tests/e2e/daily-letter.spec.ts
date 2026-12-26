@@ -114,9 +114,9 @@ test('two stories without sports remain readable at all four viewports', async (
     await page.goto('/briefing/');
     await expect(page.locator('[data-list-story]')).toHaveCount(2);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole('link', { name: '기사 읽기', exact: true }).click();
+    await page.locator('#list-story-900').click();
     await expect(page.locator('[data-story-id]')).toHaveCount(1);
-    await page.getByRole('button', { name: '큰 글자', exact: true }).click();
+    await page.getByRole('button', { name: '크게', exact: true }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator('#news-900 img')).toHaveCSS('object-fit', 'contain');
     await expect(page.getByRole('link', { name: '기사 목록', exact: true })).toHaveCSS('min-height', '44px');
@@ -138,7 +138,7 @@ test('image errors leave the actual story and its sources readable', async ({ pa
   await page.route('**/api/briefings/today', route => route.fulfill({ json: edition(1) }));
   await page.route('**/og-v2.png', route => route.fulfill({ status: 404, body: '' }));
   await page.goto('/briefing/');
-  await page.getByRole('link', { name: '기사 읽기', exact: true }).click();
+  await page.locator('#list-story-900').click();
   await expect(page.locator('#news-900 img')).toHaveCount(0);
   await expect(page.locator('[data-article-body] p')).toHaveText(['검증용 전체 요약입니다.', '두 번째 문장도 생략하지 않습니다.']);
   await expect(page.getByRole('link', { name: /원문 읽기/ }).first()).toBeVisible();

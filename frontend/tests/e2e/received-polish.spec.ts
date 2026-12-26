@@ -49,11 +49,11 @@ test("the flat editorial list keeps every dated story once with source informati
   await page.goto(recipient);
   const rows = page.locator("[data-received-story]");
   await expect(rows).toHaveCount(data.stories.length);
-  const expected = data.stories.map(story => `#news-${story.id}`);
+  const expected = data.stories.map(story => `${recipient}&story=${story.id}#news-${story.id}`);
   await expect(rows.getByText("기사 읽기", { exact: true })).toHaveCount(data.stories.length);
   // Check all article anchors on the fresh edition, not just card ids: a second
   // digest of the same articles would still pass a row-only count.
-  const links = page.locator('main a[href^="#news-"]');
+  const links = page.locator('main a[href*="#news-"]');
   await expect(links).toHaveCount(expected.length);
   expect(await links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")))).toEqual(expected);
   await expect(rows.first()).not.toContainText(data.stories[0].oneLineSummary);
@@ -65,7 +65,7 @@ test("the flat editorial list keeps every dated story once with source informati
   await expect(rows.last()).toContainText("e스포츠");
   const link = rows.nth(1);
   await link.press("Enter");
-  await expect(page).toHaveURL(/date=2024-04-15#news-1701$/);
+  await expect(page).toHaveURL(/date=2024-04-15&story=1701#news-1701$/);
   await expect(page.locator("#news-1701")).toBeFocused();
   await page.getByRole("link", { name: "뉴스 목록", exact: true }).press("Enter");
   await expect(link).toBeFocused();
@@ -76,11 +76,11 @@ for (const size of [1, 2, 3]) {
     const data = edition(size);
     await mockArchivedEdition(page, data);
     await page.goto(recipient);
-    await expect(page.getByRole("heading", { level: 1, name: "핵심 뉴스", exact: true })).toBeVisible();
-    const links = page.locator('main a[href^="#news-"]');
+    await expect(page.getByRole("heading", { level: 1, name: "아침 뉴스", exact: true })).toBeVisible();
+    const links = page.locator('main a[href*="#news-"]');
     await expect(links).toHaveCount(size);
     expect(await links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href"))))
-      .toEqual(data.stories.map(story => `#news-${story.id}`));
+      .toEqual(data.stories.map(story => `${recipient}&story=${story.id}#news-${story.id}`));
     await expect(page.locator(`#received-story-${data.stories[0].id}`)).not.toContainText(data.stories[0].oneLineSummary);
     for (const story of data.stories) await expect(page.locator(`#received-story-${story.id}`)).toContainText(story.title);
   });
@@ -100,13 +100,13 @@ test("opened progress and the first unopened article survive returning and reloa
   await expect(first).toBeFocused();
   await expect(page.getByText("1 / 3편 열어봄", { exact: true })).toBeVisible();
   const resume = page.getByRole("link", { name: "이어서 읽기", exact: true });
-  await expect(resume).toHaveAttribute("href", "#news-1701");
+  await expect(resume).toHaveAttribute("href", recipient + "&story=1701#news-1701");
 
   await page.reload();
   await expect(page.getByText("1 / 3편 열어봄", { exact: true })).toBeVisible();
-  await expect(resume).toHaveAttribute("href", "#news-1701");
+  await expect(resume).toHaveAttribute("href", recipient + "&story=1701#news-1701");
   await resume.press("Enter");
-  await expect(page).toHaveURL(/date=2024-04-15#news-1701$/);
+  await expect(page).toHaveURL(/date=2024-04-15&story=1701#news-1701$/);
   await expect(page.locator("#news-1701")).toBeFocused();
   expect(methods.length).toBeGreaterThan(0);
   expect(methods.every(method => method === "GET")).toBe(true);
@@ -140,16 +140,16 @@ test("the reading toolbar advances with the keyboard and returns focus to the op
   const first = page.locator("#received-story-1700");
   await first.press("Enter");
   const next = page.getByRole("link", { name: "다음 뉴스", exact: true });
-  await expect(next).toHaveAttribute("href", "#news-1701");
+  await expect(next).toHaveAttribute("href", recipient + "&story=1701#news-1701");
   await expect(next.getByText("다음", { exact: true })).toBeVisible();
   expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await next.press("Enter");
   await expect(page.locator("#news-1701")).toBeFocused();
-  await expect(next).toHaveAttribute("href", "#news-1702");
+  await expect(next).toHaveAttribute("href", recipient + "&story=1702#news-1702");
   await page.getByRole("link", { name: "뉴스 목록", exact: true }).press("Enter");
   await expect(first).toBeFocused();
   await expect(page.getByText("2 / 3편 열어봄", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "이어서 읽기", exact: true })).toHaveAttribute("href", "#news-1702");
+  await expect(page.getByRole("link", { name: "이어서 읽기", exact: true })).toHaveAttribute("href", recipient + "&story=1702#news-1702");
   expect(methods).toEqual(["GET"]);
 });
 
@@ -285,7 +285,7 @@ for (const viewport of viewports) {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await first.press("Enter");
-    await expect(page).toHaveURL(url => url.pathname + url.search + url.hash === recipient + "#news-1700");
+    await expect(page).toHaveURL(url => url.pathname + url.search + url.hash === recipient + "&story=1700#news-1700");
     const article = page.locator("#news-1700");
     await expect(article).toBeFocused();
     await expect(article.getByRole("heading", { level: 1, name: longTitle, exact: true })).toBeVisible();

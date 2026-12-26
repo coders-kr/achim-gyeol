@@ -15,7 +15,7 @@ class WebPushServiceTest {
     fun `device preview contains real briefing metadata and its publication date`() {
         val date = LocalDate.of(2026, 11, 4)
         val preview = briefingPreviewNotification(date, 15, 19, "실제 원문을 바탕으로 요약한 뉴스")
-        assertThat(preview.title).isEqualTo("아침결 · 어제 핵심 15건 · 약 19분")
+        assertThat(preview.title).isEqualTo("아침결 · 11월 4일 발행 · 뉴스 15건 · 약 19분")
         assertThat(preview.body).isEqualTo("실제 원문을 바탕으로 요약한 뉴스")
         assertThat(preview.briefingDate).isEqualTo(date)
         assertThat(briefingNotificationUrl("https://morningnews.coders.kr/", date))

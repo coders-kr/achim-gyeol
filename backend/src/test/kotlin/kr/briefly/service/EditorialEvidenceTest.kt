@@ -92,6 +92,26 @@ class EditorialEvidenceTest {
     }
 
     @Test
+    fun `지수 값과 변동 폭 및 다른 지수의 값은 서로의 근거가 아니다`() {
+        val title = "12월 소비자심리지수 102.0"
+        fun uncertain(other: String) = hasUnconfirmedFigure(
+            listOf(title), listOf(CitedFact(title, listOf(0, 1))),
+            listOf(article("https://a.example/1", title), article("https://b.example/2", other)),
+        )
+        assertThat(uncertain("12월 소비자심리지수가 102로 집계됐다.")).isFalse()
+        assertThat(uncertain("12월 소비자심리지수 103.0")).isTrue()
+        assertThat(uncertain("12월 소비자심리지수 102.0포인트 상승")).isTrue()
+        assertThat(uncertain("12월 소비자동향지수 102.0")).isTrue()
+        assertThat(uncertain("12월 소비자심리지수 약 102.0")).isTrue()
+        val level = FigureEvidence(
+            listOf(CitedFact(title, listOf(0, 1))),
+            listOf(article("https://a.example/1", title), article("https://b.example/2", "12월 지표 발표")),
+        )
+        assertThat(level.reviewDetails(listOf("제목" to title))).contains("소비자심리지수 102")
+        assertThat(headlineHasUnconfirmedFigure("1포인트 상승", "", emptyList(), emptyList())).isTrue()
+    }
+
+    @Test
     fun `기사 번호는 그대로 두고 명백한 추적 매개변수만 뺀다`() {
         val first = "https://paper.example/news/articleView.html?idxno=21"
         val second = "https://paper.example/news/articleView.html?idxno=22"
@@ -146,6 +166,32 @@ class EditorialEvidenceTest {
         val facts = resolveCitedFacts(listOf(AiFact("과징금이 1조4000억 원으로 결정됐다.", listOf("S1", "S2", "S8", "S1"))), 2)
         assertThat(facts.single().sourceIndexes).containsExactly(0, 1)
         assertThat(headlineHasUnconfirmedFigure("과징금 1조4000억원", "", facts, outlets)).isFalse()
+    }
+
+    @Test
+    fun `본문 인용에 없는 제목 수치를 매체 제목만으로 확인했다고 하지 않는다`() {
+        val title = "기준금리 2.75% 동결"
+        val sources = listOf(article("https://a.example/a", title), article("https://b.example/b", title))
+        val facts = listOf(CitedFact("중앙은행은 기준금리를 동결했다.", listOf(0, 1)))
+        assertThat(headlineHasUnconfirmedFigure(title, "", facts, sources)).isTrue()
+        assertThat(headlineHasUnconfirmedFigure(title, "", listOf(CitedFact(title, listOf(0, 1))), sources)).isFalse()
+    }
+
+    @Test
+    fun `복합 단위 금액은 전체 자릿수와 통화가 같아야 하고 개수와 국가 수도 구분한다`() {
+        fun uncertain(title: String, other: String) = headlineHasUnconfirmedFigure(
+            title, "", listOf(CitedFact(title, listOf(0, 1))),
+            listOf(article("https://a.example/a", title), article("https://b.example/b", other)),
+        )
+        assertThat(uncertain("최대 2천만 원", "최대 2천원")).isTrue()
+        assertThat(uncertain("2천백만 원", "2천 원")).isTrue()
+        assertThat(uncertain("2천백만 원", "2천1백만 원")).isFalse()
+        assertThat(uncertain("2천백만 원", "21,000,000원")).isFalse()
+        assertThat(uncertain("2천천만 원", "2천 원")).isTrue()
+        assertThat(uncertain("3억 2천만 원", "320,000,000원")).isFalse()
+        assertThat(uncertain("약 2.85조 원", "약 2조 8천5백억 원")).isFalse()
+        assertThat(uncertain("30억 엔", "30억 원")).isTrue()
+        assertThat(uncertain("64개국 참가", "64개 참가")).isTrue()
     }
 
     @Test
@@ -225,7 +271,11 @@ class EditorialEvidenceTest {
         assertThat(story.verificationStatus).isEqualTo(VerificationStatus.DEVELOPING)
         assertThat(story.uncertainty).contains("값·단위·범위 표현까지 일치하는지 확인하지 못했어요")
         assertThat(story.sources.map { it.url }).containsExactlyElementsOf(reports.map(CollectedArticle::originalUrl))
-        assertThat(story.claims.first().sourceIndexes).isEqualTo("0,1")
+        assertThat(story.uncertainty).contains("0.25%p", "본문 1번째 문장")
+        assertThat(story.title).isEqualTo("한국은행이 기준금리 인하를 발표했다.")
+        assertThat(story.oneLineSummary).doesNotContain("0.25%p")
+        assertThat(story.claims.first().sourceIndexes).isEqualTo("0")
+        assertThat(story.claims.last().sourceIndexes).isEqualTo("0,1")
         assertThat(result.editorialPassApplied).isTrue()
         assertThat(reviewedCandidates.single().verificationStatus).isEqualTo("DEVELOPING")
         assertThat(reviewedCandidates.single().uncertainty).isEqualTo(story.uncertainty)

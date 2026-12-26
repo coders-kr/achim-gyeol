@@ -1,0 +1,31 @@
+.report {
+  min-width: 0;
+  color: var(--achim-ink);
+  font: 400 1rem/1.65 var(--font-suit), "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.report button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  font-size: .9375rem;
+  color: #38584b;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.report form, .result { display: grid; gap: .75rem; padding-block: 1rem; }
+.report fieldset { min-inline-size: 0; }
+.report label, .report legend { font-weight: 700; }
+.report fieldset label { display: flex; gap: .75rem; align-items: center; min-height: 44px; padding-block: .5rem; cursor: pointer; font-weight: 400; }
+.report input { flex: none; width: 1.125rem; height: 1.125rem; accent-color: var(--achim-brand-strong); }
+.report textarea { width: 100%; min-width: 0; border: 1px solid #657a6f; border-radius: 6px; padding: .75rem; font: inherit; resize: vertical; background: white; }
+.report p { margin: 0; color: #50645a; font-size: .9375rem; }
+.report [role=alert] { color: #a33024; }
+.report [type=submit] { padding: .625rem 1rem; color: white; background: var(--achim-brand-strong); border-radius: 6px; text-decoration: none; justify-content: center; justify-self: start; font-weight: 700; }
+.report [type=submit]:disabled { background: #e8edea; opacity: 1; color: #485d52; cursor: default; }
+.report :focus-visible { outline: 3px solid #09634a; outline-offset: 3px; }

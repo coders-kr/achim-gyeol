@@ -2,20 +2,20 @@
   margin-block: 24px;
   color: var(--prose, var(--ink));
   font-size: var(--read-size, var(--letter-prose, 18px));
-  letter-spacing: -.017em;
-  line-height: 1.8;
+  letter-spacing: -.01em;
+  line-height: 1.75;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 .body p, .passage p, .caution p { margin: 0; }
-.body p:first-child {
+.sentence:first-child > p {
   color: var(--title);
   font-size: 1.1em;
   font-weight: 600;
   letter-spacing: -.025em;
   line-height: 1.68;
 }
-.body p + p, .passage p + p { margin-top: 1em; }
+.sentence + .sentence, .passage p + p { margin-top: 1em; }
 .passage { margin-block: 32px; }
 section.passage h2, aside.caution h2 {
   color: var(--title);
@@ -34,13 +34,19 @@ section.passage h2, aside.caution h2 {
 aside.caution h2 { font-size: 1.04em; color: inherit; margin-bottom: 4px; }
 .caution p + p { margin-top: .65em; }
 figure.photo { margin: 18px 0 24px; }
+/* The feed has no dimensions. Reserve the space while the remote photo
+   loads, keeping its original aspect ratio, including portrait shots. */
+.photo > span { position: relative; display: block; height: min(25svh, 166px); }
+@media (min-width: 680px) { .photo > span { height: min(32svh, 181px); } }
 .photo img {
   display: block;
   width: auto;
   height: auto;
   margin-inline: auto;
   max-width: 100%;
-  max-height: min(64svh, 510px);
+  position: absolute;
+  inset: 0 0 auto;
+  max-height: 100%;
   object-fit: contain;
   border-radius: 14px;
 }
@@ -50,9 +56,46 @@ figure.photo { margin: 18px 0 24px; }
   line-height: 1.5;
   margin-top: 9px;
   text-align: center;
+  text-wrap: balance;
 }
 @media (max-width: 600px) {
   figure.photo { margin-block: 14px 20px; }
   .body, .caution { margin-block: 20px; }
   .passage { margin-block: 26px; }
 }
+.sentence { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.sentence p { flex: 1; min-width: 0; }
+.reference, .expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 700;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.reference { flex: none; margin-top: -5px; }
+.expand { padding: 6px 14px; background: var(--wash); border-radius: 6px; }
+.reference:hover, .expand:hover { color: var(--action); text-decoration: underline; }
+.caution > div + div { margin-top: 12px; }
+.sentence:has(.inlineEvidence) { display: block; }
+.inlineEvidence { margin-top: 8px; border-left: 2px solid var(--rule); padding-left: 14px; }
+.inlineEvidence a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 0 8px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.inlineEvidence a span { display: inline-flex; align-items: center; gap: 5px; }
+.inlineEvidence a:hover { text-decoration: underline; }
+.inlineEvidence time { color: var(--muted); font-size: 14px; font-weight: 400; }

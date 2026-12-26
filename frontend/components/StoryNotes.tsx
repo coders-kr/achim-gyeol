@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight, BookOpen, ChevronDown, MessageCircleQuestion } from "lucide-react";
 import { earlierEditions, readerQuestion } from "@/lib/reading-context";
 import type { Story } from "@/lib/briefing";
-import { safeNewsUrl } from "@/lib/daily-letter";
+import { newsPhotoUrl, safeNewsUrl } from "@/lib/daily-letter";
 import { composeFullArticle, articleEvidence, corroboratedStatements, relatedGlossaryTerm, showAdditionalFigures } from "@/lib/received-reading";
 import { editionNote } from "@/lib/newsletter/edition-notes";
 import { explainHeadline, transitExample } from "@/lib/reading-guide";
@@ -74,7 +74,7 @@ export function PreviousCoverage({ story, date }: { story: Story; date?: string 
   return <section className={styles.past} data-reading-section="이전 보도">
     <h2>앞서 다룬 이야기</h2>
     <ol>{items.map(item => <li key={item.id}>
-      <a href={`?date=${item.date}#news-${item.id}`} target="_blank" rel="noopener noreferrer">
+      <a href={`?date=${item.date}&story=${item.id}#news-${item.id}`} target="_blank" rel="noopener noreferrer">
         <time dateTime={item.date}>{Number(item.date.slice(5, 7))}월 {Number(item.date.slice(8))}일 발행</time>
         <span>{item.title}<span className={styles.hidden}> (새 탭)</span></span>
         <ArrowUpRight size={16} aria-hidden="true" />
@@ -89,13 +89,10 @@ export function articleDate(dateLabel: string, date?: string) {
 }
 
 export function articleImage(story: Story) {
-  const url = safeNewsUrl(story.imageUrl);
-  if (!url || /\/(?:logos?\/|snslogo[^/]*$)/i.test(new URL(url).pathname)) return null;
-  return url;
+  return newsPhotoUrl(story.imageUrl);
 }
 
 export function SourceRole({ cited, url }: { cited: ReturnType<typeof citedLinks>; url: string }) {
-  if (!cited.size) return null;
   return <small className={styles.sourceRole} data-cited={cited.has(url)}>{cited.has(url) ? "문장 근거" : "관련 보도"}</small>;
 }
 
@@ -140,21 +137,26 @@ export function ReadingGuide({ story, example }: { story: Story; example?: Retur
   </aside>;
 }
 
-export function ClaimDetails({ story, supplemental, label }: { story: Story; supplemental: string[]; label: string }) {
-  const claims = articleEvidence(story).flatMap(claim => {
+export function linkedClaims(story: Story) {
+  return articleEvidence(story).flatMap(claim => {
     const sources = claim.sources.flatMap(source => {
       const href = safeNewsUrl(source?.url);
-      return href ? [{ href, name: source.publisher || new URL(href).hostname }] : [];
+      return href ? [{ href, name: source.publisher || new URL(href).hostname, publishedAt: source.publishedAt }] : [];
     });
     return sources.length && claim.statement.trim() ? [{ text: claim.statement.trim(), sources }] : [];
   });
+}
+
+export function ClaimDetails({ story, claims, supplemental, label }: {
+  story: Story; claims: ReturnType<typeof linkedClaims>; supplemental: string[]; label: string;
+}) {
   if (!claims.length && !supplemental.length) return null;
   return <details className={styles.evidence} open={showAdditionalFigures(story)}
     data-reading-section={claims.length ? "문장별 근거" : "함께 언급된 내용"}>
     <summary>{label}<ChevronDown size={19} aria-hidden="true" /></summary>
     {claims.length > 0 && <>
       <p className={styles.caption}>문장 아래의 매체명을 누르면 해당 보도가 열려요. 여러 매체가 같은 취재 내용을 인용했을 수도 있어요.</p>
-      <ol>{claims.map(({ text, sources }, index) => <li key={index}>
+      <ol>{claims.map(({ text, sources }, index) => <li id={"claim-" + index} tabIndex={-1} key={index}>
         <p>{text}</p>
         <div>{sources.map(({ href, name }, i) =>
           <a key={i} href={href} target="_blank" rel="noopener noreferrer">{name}<ArrowUpRight size={15} aria-hidden="true" /></a>)}</div>

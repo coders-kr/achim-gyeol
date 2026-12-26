@@ -193,3 +193,7 @@
   .past li a { grid-template-columns: minmax(0, 1fr) 16px; }
   .past time { grid-column: 1 / -1; }
 }
+.evidence li:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

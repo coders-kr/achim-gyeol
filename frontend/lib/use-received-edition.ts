@@ -38,15 +38,23 @@ export function receivedDeviceHeaders() {
 
 export function useReceivedEdition(preview = false) {
   const address = useSyncExternalStore(subscribeToAddress, browserAddress, serverAddress);
-  const fragment = address?.match(/#.*$/)?.[0] ?? "";
-  const date = address === null ? null : new URLSearchParams(address.split("#", 1)[0]).get("date") ?? "";
+  // The query is visible to link previews. A list/legacy fragment takes
+  // precedence, including while returning from a query-only article URL.
+  const params = new URLSearchParams(address?.split("#", 1)[0]);
+  const linkedId = params.get("story");
+  const fragment = address?.match(/#.*$/)?.[0] ?? (linkedId ? "#news-" + linkedId : "");
+  const date = address === null ? null : params.get("date") ?? "";
   const [version, setVersion] = useState(0);
   const [settled, setSettled] = useState<{ date: string; version: number; result: ReceivedEditionResult }>();
   const invalid = !!date && !validEditionDate(date);
+  // Pinning /today to its actual publication date in history must not
+  // reload the same data, clear a filter or replace the keyboard opener.
+  const requestDate = date && settled?.date === "" && settled.version === version
+    && settled.result.data?.briefingDate === date ? "" : date;
 
   useEffect(() => {
-    if (date === null || invalid) return;
-    const requested = date;
+    if (requestDate === null || invalid) return;
+    const requested = requestDate;
     const controller = new AbortController();
     let current = true;
     const timeout = window.setTimeout(() => controller.abort(), 20_000);
@@ -84,10 +92,10 @@ export function useReceivedEdition(preview = false) {
     }
     void load();
     return () => { current = false; clearTimeout(timeout); controller.abort(); };
-  }, [date, invalid, preview, version]);
+  }, [requestDate, invalid, preview, version]);
 
   const result: ReceivedEditionResult = invalid ? { state: "invalid" }
-    : settled && settled.date === date && settled.version === version ? settled.result
+    : settled && settled.date === requestDate && settled.version === version ? settled.result
     : { state: "loading" };
   return { date, fragment, result, retry: () => setVersion(count => count + 1) };
 }

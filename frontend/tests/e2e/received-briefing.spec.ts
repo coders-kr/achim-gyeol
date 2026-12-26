@@ -49,10 +49,10 @@ test("received news shares the homepage type and green-neutral brand system", as
     };
   });
   expect(theme.font).toMatch(/suit/i);
-  expect(theme.background).toBe("rgb(251, 252, 250)");
+  expect(theme.background).toBe("rgb(255, 255, 255)");
   expect(theme.ink).toBe("rgb(23, 35, 29)");
   expect(theme.action).toBe("#0b3d2e");
-  expect(theme.brand).toBe("rgb(24, 183, 121)");
+  expect(theme.brand).toBe("rgb(10, 116, 86)");
   expect(theme.logo).toBe("아침결");
   await page.locator("#received-story-700").click();
   await expect(page.locator("#news-700")).toBeFocused();
@@ -85,8 +85,8 @@ test("the latest issue keeps its actual publication date and a stable list when 
   data.stories[1].category = "국제";
   await page.route("**/api/briefings/today", route => route.fulfill({ json: data }));
   await page.goto("/briefing/delivery/");
-  await expect(page.getByRole("status")).toHaveText("최근 발행");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("핵심 뉴스");
+  await expect(page.getByRole("status")).toContainText("새 발행이 늦어지고 있어요");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("아침 뉴스");
   await expect(page.locator("time")).toHaveText("2024년 4월 15일 월요일");
   await page.evaluate(() => document.fonts.ready);
   const list = page.locator("#received-story-list");
@@ -112,22 +112,22 @@ test("the latest issue keeps its actual publication date and a stable list when 
   await expect(page.getByText("최근 발행")).toHaveCount(0);
   await page.route("**/api/briefings/today", route => route.fulfill({ json: data }));
   await page.reload();
-  await expect(page.getByRole("status")).toHaveText("최근 발행");
+  await expect(page.getByRole("status")).toContainText("새 발행이 늦어지고 있어요");
 });
 
 test("all titles stay in the received edition and keyboard open/return preserves position", async ({ page }) => {
   let requests = 0;
   await page.route(`**/api/briefings/${date}`, route => { requests++; return route.fulfill({ json: edition() }); });
   await page.goto(recipient);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("핵심 뉴스");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("아침 뉴스");
   await expect(page.locator("time")).toHaveText("2024년 4월 15일 월요일 발행");
   await expect(page.getByText("최근 발행")).toHaveCount(0);
   await expect(page.locator("[data-received-story]")).toHaveCount(29);
-  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "기사 검색" })).toBeVisible();
   await expect(page.locator("article")).toHaveCount(0);
   const last = page.locator("#received-story-728");
   await last.press("Enter");
-  await expect(page).toHaveURL(/date=2024-04-15#news-728$/);
+  await expect(page).toHaveURL(/date=2024-04-15&story=728#news-728$/);
   await expect(page.locator("#news-728")).toBeFocused();
   await expect(page.locator("[data-article-body]")).toBeVisible();
   await expect(page.locator("[data-article-body] p")).toHaveText(["첫 소식의 전체 맥락입니다.", "요약에는 두 번째 문장도 남아 있어요."]);
@@ -169,8 +169,8 @@ test("article photos keep their aspect ratio and long Korean wraps at every view
     expect(dimensions.actual).toBeCloseTo(dimensions.original, 1);
     const body = await article.locator("[data-article-body]").boundingBox();
     expect(body!.y).toBeGreaterThan((await image.boundingBox())!.y);
-    await page.getByRole("button", { name: "큰 글자" }).press("Space");
-    await expect(page.getByRole("button", { name: "큰 글자" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "크게" }).press("Space");
+    await expect(page.getByRole("button", { name: "크게" })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("link", { name: "뉴스 목록", exact: true }).click();
     await expect(first).toBeFocused();
@@ -210,7 +210,7 @@ test("missing images and outdated article links do not hide the remaining headli
   });
   await page.route("**/og-v2.png", route => route.fulfill({ status: 404, body: "" }));
   await page.goto(recipient + "#news-999");
-  await expect(page.getByText("해당 기사를 찾지 못했어요", { exact: false })).toBeVisible();
+  await expect(page.getByText("이 링크의 기사는 현재 편에서 찾을 수 없어요.", { exact: false })).toBeVisible();
   await expect(page.locator("[data-received-story]")).toHaveCount(2);
   await page.locator("#received-story-700").click();
   await expect(page.locator("#news-700 figure")).toHaveCount(0);
@@ -257,7 +257,7 @@ test("dated empty editions offer the archive first and keep keyboard focus acros
   await page.keyboard.press("Tab");
   await expect(retry).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(title).toHaveText("핵심 뉴스");
+  await expect(title).toHaveText("아침 뉴스");
   await expect(title).toBeFocused();
   expect(calls).toEqual(Array(3).fill(`/api/briefings/${date}`));
 });
@@ -366,7 +366,7 @@ test("the check shortcut follows real cautions, then next steps, and disappears 
     const section = article.locator("[data-reading-section]").filter({ hasText: text });
     await expect(section).toBeFocused();
     await expect(section.getByRole("heading")).toBeInViewport();
-    await expect(page).toHaveURL(recipient + `#news-${id}`);
+    await expect(page).toHaveURL(recipient + `&story=${id}#news-${id}`);
     await page.getByRole("link", { name: "다음 뉴스", exact: true }).press("Enter");
   }
   await expect(page.locator("#news-702")).toBeFocused();
@@ -389,9 +389,9 @@ test("the originals shortcut focuses the source heading without losing the dated
   const heading = page.locator("#received-sources");
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
-  await expect(article.getByRole("link", { name: "검증 원문", exact: true })).toHaveAttribute("href", data.stories[0].sources[0].url);
+  await expect(article.getByRole("link", { name: /검증 원문.*관련 보도/ })).toHaveAttribute("href", data.stories[0].sources[0].url);
   await expect(article.getByText("열면 안 되는 링크")).toHaveCount(0);
-  await expect(page).toHaveURL(url => url.pathname + url.search + url.hash === target);
+  await expect(page).toHaveURL(url => url.pathname + url.search + url.hash === recipient + "&story=700#news-700");
 });
 
 test("email prototype fits the complete message and a title opens the same dated web article", async ({ page }) => {
@@ -424,7 +424,7 @@ test("email prototype fits the complete message and a title opens the same dated
   expect((await filePromise).suggestedFilename()).toBe(`achim-gyeol-${date}-preview.eml`);
   expect(previewCalls).toEqual(["anonymous"]);
   await last.click();
-  await expect(page).toHaveURL(/delivery\/\?date=2024-04-15#news-728$/);
+  await expect(page).toHaveURL(/delivery\/\?date=2024-04-15&story=728#news-728$/);
   await expect(page.locator("#news-728")).toBeFocused();
   await expect(page.locator("[data-article-body]")).toBeVisible();
   expect(errors).toEqual([]);

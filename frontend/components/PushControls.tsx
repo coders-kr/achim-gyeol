@@ -1,229 +1,176 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Image from "next/image";
-import { BellOff, BellRing, Check, CheckCircle2, Compass, Copy, Send } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Copy } from "lucide-react";
 import { deviceHeaders } from "@/lib/device";
+import { nextAlertLabel } from "@/lib/edition";
+import {
+  beginNotificationChange, browserReady, finishNotificationChange, inAppBrowser, isAppleMobile, pushRequest,
+  refreshNotifications, rememberEndpoint, savedEndpoint, useNotificationDevice,
+} from "@/lib/notification-status";
+import styles from "./PreferenceCenter.module.css";
 
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
-const serverSubscriptionKey = "achim-gyeol-server-subscription";
-let reconciliationInFlight: Promise<boolean> | null = null;
+export { useNotificationStatus } from "@/lib/notification-status";
 
-type Props = { deliveryTime: string; onNotice: (message: string) => void; onSubscriptionChange?: (subscribed: boolean) => void; onBeforeSubscribe?: () => Promise<void> };
-type PushConfig = { enabled: boolean; publicKey: string };
-type PushResponse = { delivered: boolean; message: string };
-type PushSubscriptionStatus = { registered: boolean; active: boolean; needsRenewal: boolean };
+type Action = "subscribe" | "stop" | "test";
+type Props = { disabled: boolean; onBusy: (busy: boolean) => void; onRegistered: () => void };
 
-export function PushControls({ deliveryTime, onNotice, onSubscriptionChange, onBeforeSubscribe }: Props) {
-  const [supported, setSupported] = useState(true);
-  const [iosInstallRequired, setIosInstallRequired] = useState(false);
-  const [iosSafariBrowser, setIosSafariBrowser] = useState(false);
-  const [subscribed, setSubscribed] = useState(false);
-  const [working, setWorking] = useState(false);
+export function PushControls({ disabled, onBusy, onRegistered }: Props) {
+  const { status, issue, registered } = useNotificationDevice();
+  const [working, setWorking] = useState<Action>();
+  const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [next, setNext] = useState("");
+  const active = status === "active";
 
   useEffect(() => {
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-    const inAppBrowser = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV/i.test(navigator.userAgent);
-    const safari = /Safari/i.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent) && !inAppBrowser;
-    const guidePreview = new URLSearchParams(window.location.search).get("ios-guide") === "1";
-    if ((ios && !standalone) || guidePreview) {
-      queueMicrotask(() => { setIosInstallRequired(true); setIosSafariBrowser(safari); setSupported(false); });
-      return;
-    }
-    const available = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-    if (!available) { queueMicrotask(() => setSupported(false)); return; }
-    reconcileExistingSubscription(deliveryTime)
-      .then((active) => {
-        setSubscribed(active);
-        onSubscriptionChange?.(active);
-      })
-      .catch(() => { setSubscribed(false); onSubscriptionChange?.(false); });
-  }, [deliveryTime, onSubscriptionChange]);
+    const update = () => setNext(nextAlertLabel());
+    const first = window.setTimeout(update, 0);
+    const interval = window.setInterval(update, 30_000);
+    window.addEventListener("focus", update);
+    return () => { window.clearTimeout(first); window.clearInterval(interval); window.removeEventListener("focus", update); };
+  }, []);
 
-  const subscribe = async () => {
-    setWorking(true);
-    setFeedback("알림 권한을 확인하고 있어요…");
+  async function run(action: Action) {
+    if (working || disabled || !beginNotificationChange()) return;
+    onBusy(true);
+    setWorking(action);
+    setFeedback("");
+    let result: "active" | "inactive" | undefined;
     try {
-      if (!supported) throw new Error("현재 환경에서는 알림을 사용할 수 없습니다.");
-      if (Notification.permission === "denied") throw new Error(samsungPermissionHelp());
-      if (await Notification.requestPermission() !== "granted") throw new Error("휴대폰의 알림 허용을 눌러야 등록할 수 있어요.");
-      const configResponse = await fetch(`${apiBase}/api/push/public-key`, { cache: "no-store" });
-      if (!configResponse.ok) throw new Error("알림 설정을 불러오지 못했습니다.");
-      const config = await configResponse.json() as PushConfig;
-      if (!config.enabled || !config.publicKey) throw new Error("알림 서비스가 잠시 준비 중입니다. 운영자에게 알려주세요.");
-
-      const registration = await navigator.serviceWorker.ready;
-      let current = await registration.pushManager.getSubscription();
-      if (current && !subscriptionUsesKey(current, config.publicKey)) {
-        await current.unsubscribe();
-        window.localStorage.removeItem(serverSubscriptionKey);
-        current = null;
+      try { deviceHeaders(); } catch { throw new Error("기기 저장소를 허용한 뒤 다시 시도해 주세요."); }
+      if (action === "subscribe") {
+        const endpoint = await register(issue === "renew" && !!registered);
+        result = "active";
+        onRegistered();
+        try {
+          rememberEndpoint(endpoint);
+          setFeedback("등록을 마쳤어요. 테스트를 눌러 이 기기에서 알림이 오는지 확인해 보세요.");
+        } catch { setFeedback("등록했지만 이 기기에 연결 정보를 저장하지 못했어요. 저장소 설정을 확인해 주세요."); }
+      } else if (action === "test") {
+        const subscription = await (await browserReady()).pushManager.getSubscription();
+        if (!subscription) throw new Error("연결된 기기를 찾지 못했어요. 다시 등록해 주세요.");
+        const receipt = await pushRequest("test", "POST", { endpoint: subscription.endpoint });
+        if (receipt?.delivered !== true) throw new Error("테스트 요청이 전달되지 않았어요. 기기 권한과 등록 상태를 확인해 주세요.");
+        result = "active";
+        setFeedback("테스트 알림을 보냈어요. 이 기기의 알림 센터를 확인해 주세요.");
+      } else {
+        const subscription = await (await browserReady()).pushManager.getSubscription();
+        const endpoint = subscription?.endpoint || savedEndpoint();
+        if (!endpoint) throw new Error("기기의 연결 정보를 확인하지 못했어요. 새로고침 후 다시 시도해 주세요.");
+        await pushRequest("subscriptions", "DELETE", { endpoint });
+        result = "inactive";
+        try {
+          rememberEndpoint(null);
+          if (subscription && !(await subscription.unsubscribe())) throw new Error();
+          setFeedback("이 기기의 알림을 해지했어요. 언제든지 다시 등록할 수 있어요.");
+        } catch { setFeedback("발송을 중단했지만 기기 연결을 지우지 못했어요. 브라우저의 알림 설정을 확인해 주세요."); }
       }
-      let subscription = current ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey) });
-      const [hour, minute] = deliveryTime.split(":").map(Number);
-      await saveSubscription(subscription, hour, minute);
-
-      // A provider may invalidate an endpoint while the browser still returns it
-      // as an apparently valid subscription. Verify once during explicit signup;
-      // if stale, rotate the endpoint and register the fresh one automatically.
-      if (!subscribed) {
-        setFeedback("알림 연결을 확인하고 있어요…");
-        let validation = await validateSubscription(subscription.endpoint);
-        if (!validation.delivered) {
-          await subscription.unsubscribe().catch(() => false);
-          window.localStorage.removeItem(serverSubscriptionKey);
-          subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey) });
-          await saveSubscription(subscription, hour, minute);
-          validation = await validateSubscription(subscription.endpoint);
-          if (!validation.delivered) {
-            await subscription.unsubscribe().catch(() => false);
-            window.localStorage.removeItem(serverSubscriptionKey);
-            throw new Error(validation.message || "알림 연결을 확인하지 못했습니다. 알림 설정을 확인해 주세요.");
-          }
-        }
-      }
-      await onBeforeSubscribe?.();
-      window.localStorage.setItem("achim-gyeol-delivery", JSON.stringify({ time: deliveryTime }));
-      window.localStorage.setItem(serverSubscriptionKey, subscription.endpoint);
-      setSubscribed(true);
-      onSubscriptionChange?.(true);
-      const message = `등록 완료! 확인 알림을 보냈어요. 평일 ${deliveryTime}에 오늘 필요한 뉴스를 보내드려요.`;
-      setFeedback(message);
-      onNotice(message);
     } catch (error) {
-      setSubscribed(false);
-      onSubscriptionChange?.(false);
-      const message = error instanceof Error ? error.message : "알림 등록 중 오류가 발생했습니다.";
-      setFeedback(message);
-      onNotice(message);
+      setFeedback(error instanceof Error && !(error instanceof DOMException)
+        ? error.message : "알림 설정을 변경하지 못했어요. 기기 권한과 인터넷 연결을 확인해 주세요.");
+    } finally {
+      finishNotificationChange(result);
+      onBusy(false);
+      setWorking(undefined);
     }
-    finally { setWorking(false); }
-  };
-
-  const unsubscribe = async () => {
-    setWorking(true);
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        const response = await fetch(`${apiBase}/api/push/subscriptions`, { method: "DELETE", headers: deviceHeaders(), body: JSON.stringify({ endpoint: subscription.endpoint }) });
-        if (!response.ok) throw new Error(await errorMessage(response, "알림 해지를 완료하지 못했습니다."));
-        await subscription.unsubscribe();
-      }
-      window.localStorage.removeItem(serverSubscriptionKey);
-      setSubscribed(false); onSubscriptionChange?.(false); onNotice("이 기기의 뉴스 알림을 해지했습니다.");
-    } catch { onNotice("알림 해지를 완료하지 못했습니다. 잠시 후 다시 시도해 주세요."); }
-    finally { setWorking(false); }
-  };
-
-  const sendTest = async () => {
-    setWorking(true);
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (!subscription) throw new Error("먼저 이 기기에 알림을 등록해 주세요.");
-      const response = await fetch(`${apiBase}/api/push/test`, { method: "POST", headers: deviceHeaders(), body: JSON.stringify({ endpoint: subscription.endpoint }) });
-      if (!response.ok) throw new Error(await errorMessage(response, "테스트 알림을 발송하지 못했습니다."));
-      const result = await response.json() as PushResponse;
-      if (!result.delivered) throw new Error(result.message);
-      onNotice("이 기기로 테스트 알림을 보냈습니다. 잠금화면·알림센터를 확인해 주세요.");
-    } catch (error) { onNotice(error instanceof Error ? error.message : "테스트 발송 중 오류가 발생했습니다."); }
-    finally { setWorking(false); }
-  };
-
-  if (iosInstallRequired) return <div className="push-controls ios-push-controls"><IosInstallGuide safari={iosSafariBrowser} /></div>;
-  if (!supported) return <div className="push-controls unsupported-push-controls">
-    <button className="primary-button" onClick={() => onNotice("Safari 또는 최신 Chrome·Edge에서 열어 주세요. 아이폰은 Safari의 ‘홈 화면에 추가’ 후 등록할 수 있습니다.")}><BellRing size={16} /> 이 기기에 알림 등록</button>
-    <p className="push-help">현재 환경에서는 알림을 받을 수 없습니다. Safari 또는 최신 Chrome·Edge에서 다시 열어 주세요.</p>
-  </div>;
-  return <div className="push-controls">
-    <button type="button" className="primary-button" onClick={subscribe} disabled={working}><BellRing size={16} /> {working ? "등록 확인 중…" : subscribed ? "알림 등록 확인" : "이 기기에 알림 등록"}</button>
-    {feedback && <p className="push-feedback" role="status">{feedback}</p>}
-    {subscribed && <p className="push-status"><CheckCircle2 size={15} /> 이 기기의 아침 뉴스 알림 등록이 완료됐습니다.</p>}
-    {subscribed && <button className="secondary-button blue" onClick={sendTest} disabled={working}><Send size={16} /> 내 기기 알림 테스트</button>}
-    {subscribed && <button className="text-button" onClick={unsubscribe} disabled={working}><BellOff size={15} /> 알림 해지</button>}
-    <p className="push-help">회원가입 없이 바로 등록됩니다. 처음 한 번 알림만 허용하면 되고, 테스트 알림은 이 기기에만 전송됩니다.</p>
-  </div>;
-}
-
-async function saveSubscription(subscription: PushSubscription, hour: number, minute: number) {
-  const response = await fetch(`${apiBase}/api/push/subscriptions`, {
-    method: "POST",
-    headers: deviceHeaders(),
-    body: JSON.stringify({
-      endpoint: subscription.endpoint,
-      keys: subscription.toJSON().keys,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
-      deliveryHour: hour,
-      deliveryMinute: minute,
-    }),
-  });
-  if (!response.ok) throw new Error(await errorMessage(response, "알림 설정을 저장하지 못했습니다."));
-}
-
-async function validateSubscription(endpoint: string) {
-  const response = await fetch(`${apiBase}/api/push/test`, {
-    method: "POST",
-    headers: deviceHeaders(),
-    body: JSON.stringify({ endpoint }),
-  });
-  if (!response.ok) throw new Error(await errorMessage(response, "기기 알림 연결을 확인하지 못했습니다."));
-  return response.json() as Promise<PushResponse>;
-}
-
-function samsungPermissionHelp() {
-  if (/SamsungBrowser/i.test(navigator.userAgent)) {
-    return "Samsung Internet에서 알림이 차단되어 있어요. 메뉴(≡) → 설정 → 사이트 및 다운로드 → 알림에서 morningnews.coders.kr을 허용해 주세요.";
   }
-  return "브라우저 설정에서 morningnews.coders.kr 알림을 허용한 뒤 다시 눌러 주세요.";
+
+  const locked = disabled || Boolean(working) || refreshing;
+  const label = status === "checking" ? "등록 상태 확인 중" : status === "unknown" ? "등록 확인 필요"
+    : active ? "등록됨" : issue === "blocked" ? "권한 차단" : issue === "renew" ? "재등록 필요" : "미등록";
+
+  return <section className={styles.notifications} id="notifications" tabIndex={-1} aria-labelledby="notification-title"
+    aria-busy={!next || status === "checking"}>
+    <header><h2 id="notification-title">이 기기의 알림</h2><strong aria-live="polite">{label}</strong></header>
+    <p className="schedule-preference">평일 <time dateTime="07:30">오전 7시 30분</time> <span>(한국 시간)</span></p>
+    {next && <p>{active ? "다음 알림" : "다음 정기 발송"} · {next}</p>}
+    {issue === "ios" ? <IosInstallGuide /> : issue === "android" ?
+      <p>앱 안에서는 등록할 수 없어요. <a href={buildAndroidBrowserHref()}>외부 브라우저에서 열기</a></p> :
+      issue === "unsupported" ? <p>현재 브라우저는 알림을 지원하지 않아요. 최신 Chrome, Edge 또는 Safari에서 열어 주세요.</p>
+        : <>
+          {issue === "blocked" && <p>{permissionHelp()}</p>}
+          {issue === "renew" && <p>이 기기의 알림 연결이 끊어졌어요. 받으려면 다시 등록해 주세요.</p>}
+          {status === "unknown" && <p>연결 상태를 확인할 수 없어요. 인터넷 연결과 브라우저 설정을 확인해 주세요.</p>}
+          {status === "inactive" && !issue && <p>등록을 누른 뒤 브라우저에서 알림을 허용해 주세요.</p>}
+          <div className={styles.controls}>
+            {issue === "blocked" || status === "unknown"
+              ? <button type="button" disabled={locked} onClick={async () => {
+                setFeedback("");
+                setRefreshing(true);
+                try { await refreshNotifications(); } finally { setRefreshing(false); }
+              }}>{refreshing ? "확인 중…" : "상태 다시 확인"}</button>
+              : status !== "checking" && !active && <button type="button" disabled={locked} onClick={() => void run("subscribe")}>
+                {working === "subscribe" ? "등록 중…" : issue === "renew" ? "알림 다시 등록" : "무료 알림 받기"}
+              </button>}
+            {active && <button type="button" disabled={locked} onClick={() => void run("test")}>{working === "test" ? "보내는 중…" : "테스트 알림 보내기"}</button>}
+            {registered && <button type="button" disabled={locked} onClick={() => void run("stop")}>{working === "stop" ? "해지 중…" : "알림 해지"}</button>}
+          </div>
+        </>}
+    {feedback && <p className={styles.feedback} aria-live="polite">{feedback}</p>}
+  </section>;
 }
 
-function IosInstallGuide({ safari }: { safari: boolean }) {
-  const [copied, setCopied] = useState(false);
+async function register(renew: boolean) {
+  if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
+    throw new Error("알림 권한을 받지 못했어요. 브라우저에서 허용한 후 다시 등록해 주세요.");
+  }
+  const config = await pushRequest("public-key", "GET");
+  if (config?.enabled !== true || typeof config.publicKey !== "string" || !config.publicKey) {
+    throw new Error("알림 서비스가 잠시 중단됐어요. 잠시 후 다시 시도해 주세요.");
+  }
+  const { pushManager } = await browserReady();
+  let subscription = await pushManager.getSubscription();
+  if (subscription && (renew || !subscriptionUsesKey(subscription, config.publicKey))) {
+    if (!(await subscription.unsubscribe())) throw new Error("기존 연결을 갱신하지 못했어요. 브라우저를 다시 열어 주세요.");
+    subscription = null;
+  }
+  subscription ??= await pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+  });
+  const receipt = await pushRequest("subscriptions", "POST", {
+    endpoint: subscription.endpoint, keys: subscription.toJSON().keys,
+    timezone: "Asia/Seoul", deliveryHour: 7, deliveryMinute: 30,
+  });
+  if (receipt?.subscribed !== true) throw new Error("등록 결과를 확인하지 못했어요. 이 기기의 등록 상태를 다시 확인해 주세요.");
+  return subscription.endpoint;
+}
 
-  const copySafariUrl = async () => {
-    const target = new URL(window.location.href);
-    target.searchParams.set("ios-guide", "1");
-    target.hash = "delivery-deck";
+function permissionHelp() {
+  if (isAppleMobile()) return "아이폰 설정에서 알림 → 아침결 → 알림 허용을 켠 뒤 홈 화면에서 다시 열어 주세요.";
+  if (/SamsungBrowser/i.test(navigator.userAgent)) return "삼성 인터넷 설정의 사이트 및 다운로드 → 알림에서 아침결을 허용해 주세요.";
+  return "브라우저의 사이트 설정에서 아침결 알림을 허용하고, 기기 설정에서도 브라우저의 알림을 켜 주세요.";
+}
+
+function IosInstallGuide() {
+  const [copied, setCopied] = useState(false);
+  const safari = /Safari/i.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent) && !inAppBrowser();
+
+  async function copyAddress() {
+    const target = new URL(location.href);
+    target.search = "?ios-guide=1";
+    target.hash = "notifications";
     try {
       await navigator.clipboard.writeText(target.toString());
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      window.prompt("아래 주소를 복사해 Safari 주소창에 붙여넣으세요.", target.toString());
-    }
-  };
+    } catch { window.prompt("아래 주소를 복사해 Safari 주소창에 붙여넣으세요.", target.toString()); }
+  }
 
-  return <section className="ios-install-guide" aria-labelledby="ios-guide-title">
-    <div className="ios-guide-heading">
-      <span className="ios-guide-badge">{safari ? "Safari · 처음 한 번만" : "iPhone · Safari 필요"}</span>
-      <h3 id="ios-guide-title">{safari ? "Safari에서 홈 화면에 추가하세요" : "Safari에서 이어서 설정하세요"}</h3>
-      <p>{safari ? "지금 열린 Safari에서 아래 순서대로 하면 됩니다." : "카카오톡·네이버 앱 안에서는 알림을 등록할 수 없어 Safari로 한 번 옮겨야 합니다."}</p>
-    </div>
-    {!safari && <div className="ios-safari-handoff">
-      <Compass size={22} />
-      <div><strong>먼저 Safari로 옮기기</strong><span>주소를 복사한 뒤 Safari 주소창에 붙여넣으세요.</span></div>
-      <button type="button" onClick={() => void copySafariUrl()}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? "복사됨" : "주소 복사"}</button>
-    </div>}
-    <Image
-      className="ios-guide-image"
-      src="/iphone-pwa-guide.png"
-      width={864}
-      height={1792}
-      sizes="(max-width: 600px) calc(100vw - 66px), 470px"
-      alt="아이폰 Safari에서 오른쪽 아래 점 세 개, 더 보기, 홈 화면에 추가, 오른쪽 위 추가를 차례로 누르는 방법"
-      priority
-    />
-    <ol className="ios-guide-text-steps">
-      {!safari && <li><b>Safari</b> 앱을 열고 복사한 주소를 붙여넣어요.</li>}
-      <li><b>…</b> 버튼을 누르고 <b>더 보기</b>를 선택해요.</li>
-      <li>아래로 내려 <b>홈 화면에 추가</b>를 눌러요.</li>
-      <li><b>추가</b> 후 홈 화면의 아침결에서 알림을 허용해요.</li>
+  return <div className={styles.ios}>
+    <h3>아이폰에서 알림 받기</h3>
+    {!safari && <><p>먼저 주소를 복사해 Safari에서 열어 주세요.</p>
+      <button type="button" onClick={() => void copyAddress()}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? "주소 복사됨" : "주소 복사"}</button></>}
+    <ol>
+      <li>Safari의 공유 메뉴에서 <b>홈 화면에 추가</b>를 선택하세요.</li>
+      <li>웹 앱으로 열기를 켜고 <b>추가</b>를 누르세요.</li>
+      <li>홈 화면의 아침결에서 <b>무료 알림 받기</b>를 누르고 허용하세요.</li>
     </ol>
-    <p className="ios-guide-finish"><CheckCircle2 size={16} /> 실제 화면의 초록색 표시만 순서대로 따라 하세요.</p>
-  </section>;
+    <details><summary>설치 화면으로 보기</summary>
+      <Image src="/iphone-pwa-guide.png" width={864} height={1792}
+        alt="Safari 더 보기 메뉴에서 홈 화면에 추가를 찾아 추가 버튼을 누르는 순서" />
+    </details>
+  </div>;
 }
 
 function urlBase64ToUint8Array(value: string) {
@@ -240,92 +187,10 @@ function subscriptionUsesKey(subscription: PushSubscription, publicKey: string) 
   return current.length === expected.length && current.every((value, index) => value === expected[index]);
 }
 
-export function reconcileExistingSubscription(deliveryTime: string) {
-  if (reconciliationInFlight) return reconciliationInFlight;
-  reconciliationInFlight = reconcileSubscription(deliveryTime)
-    .finally(() => { reconciliationInFlight = null; });
-  return reconciliationInFlight;
-}
-
-async function reconcileSubscription(deliveryTime: string) {
-  const registration = await navigator.serviceWorker.ready;
-  let subscription = await registration.pushManager.getSubscription();
-  const savedEndpoint = window.localStorage.getItem(serverSubscriptionKey);
-  if (!subscription || Notification.permission !== "granted") return false;
-
-  const configResponse = await fetch(`${apiBase}/api/push/public-key`, { cache: "no-store" });
-  if (!configResponse.ok) return Boolean(savedEndpoint && savedEndpoint === subscription.endpoint);
-  const config = await configResponse.json() as PushConfig;
-  if (!config.enabled || !config.publicKey) return Boolean(savedEndpoint && savedEndpoint === subscription.endpoint);
-  let needsServerSync = savedEndpoint !== subscription.endpoint;
-
-  const serverStatus = await fetch(`${apiBase}/api/push/subscriptions/status`, {
-    method: "POST",
-    headers: deviceHeaders(),
-    body: JSON.stringify({ endpoint: subscription.endpoint }),
-  }).then(async (response) => response.ok ? response.json() as Promise<PushSubscriptionStatus> : null).catch(() => null);
-
-  if (serverStatus?.needsRenewal) {
-    // The push provider can expire an endpoint while the browser still exposes
-    // it locally. Existing permission lets us rotate it on a normal page visit,
-    // without asking the reader to press the registration button again.
-    await subscription.unsubscribe().catch(() => false);
-    window.localStorage.removeItem(serverSubscriptionKey);
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(config.publicKey),
-    });
-    needsServerSync = true;
-  } else if (serverStatus && !serverStatus.registered) {
-    needsServerSync = true;
-  }
-
-  if (!subscriptionUsesKey(subscription, config.publicKey)) {
-    // A VAPID key rotation makes the old endpoint permanently unusable. Because
-    // permission is already granted, repair it without asking the reader again.
-    await subscription.unsubscribe();
-    window.localStorage.removeItem(serverSubscriptionKey);
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(config.publicKey),
-    });
-    needsServerSync = true;
-  }
-  if (!needsServerSync) return true;
-
-  const savedDelivery = readSavedDelivery();
-  const effectiveTime = savedDelivery?.time ?? deliveryTime;
-  const [hour, minute] = effectiveTime.split(":").map(Number);
-  const response = await fetch(`${apiBase}/api/push/subscriptions`, {
-    method: "POST",
-    headers: deviceHeaders(),
-    body: JSON.stringify({
-      endpoint: subscription.endpoint,
-      keys: subscription.toJSON().keys,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
-      deliveryHour: hour,
-      deliveryMinute: minute,
-    }),
-  });
-  if (!response.ok) {
-    await subscription.unsubscribe().catch(() => false);
-    return false;
-  }
-  window.localStorage.setItem(serverSubscriptionKey, subscription.endpoint);
-  return true;
-}
-
-function readSavedDelivery() {
-  try {
-    const value = JSON.parse(window.localStorage.getItem("achim-gyeol-delivery") ?? "null") as { time?: unknown } | null;
-    if (!value || typeof value.time !== "string") return null;
-    return { time: value.time };
-  } catch {
-    return null;
-  }
-}
-
-async function errorMessage(response: Response, fallback: string) {
-  const body = await response.json().catch(() => null) as { message?: string } | null;
-  return body?.message || fallback;
+function buildAndroidBrowserHref() {
+  const target = new URL(window.location.href);
+  target.searchParams.set("subscribe", "1");
+  target.hash = "";
+  const destination = `${target.host}${target.pathname}${target.search}`;
+  return `intent://${destination}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(target.toString())};end`;
 }
