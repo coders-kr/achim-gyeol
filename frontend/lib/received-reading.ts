@@ -195,6 +195,28 @@ function compactEvent(text: string) {
 const figureWarning = /(?:수치|숫자|금액).{0,45}(?:엇갈|다르|달랐|일치하지 않|확인할 수 없|확인하기(?:는|가|도)?\s*(?:어렵|어려)|확인하지 못|확인되지 않|교차 확인 중)/u;
 const namedSubject = /(주석|대통령|총리|장관|위원장|후보자?|의원|대표|회장|교수|감독)(?:은|는|이|가)\s/u;
 
+// A Korean follow-up can shorten a full name and office to "성 + 전/현 + 직함".
+// Only keep an adjacent, published sentence with a matching topic. This never
+// transfers citations between sentences, even when both describe one person.
+function followsNamedOfficial(sentence: string, headline: string, summary: string[], role: string) {
+  const previous = summary[summary.indexOf(sentence) - 1];
+  if (!previous || isCaveat(previous)) return false;
+  const full = /^([가-힣]{2,4})\s+(전|현)\s+([가-힣]+)[은는이가]\s+/u.exec(previous);
+  const short = /^([가-힣])\s+(전|현)\s+([가-힣]+)[은는이가]\s+/u.exec(sentence);
+  if (!full || !short || full[1][0] !== short[1] || full[2] !== short[2] ||
+      !full[3].endsWith(role) || short[3] !== role) return false;
+  const [name, tenure, office, ...topic] = headline.split(/[,\s]+/u);
+  if (name !== full[1] || tenure !== full[2] || !office?.endsWith(role)) return false;
+
+  // For example, a team and its office may appear as "특검팀이" and "특검에서".
+  const subjectWords = new Set(wordSequence(topic.join(" ")));
+  const earlier = new Set(wordSequence(previous.slice(full[0].length)).map(word => word.replace(/에서$/u, "")));
+  return wordSequence(sentence.slice(short[0].length)).some(word => {
+    const term = word.replace(/팀$/u, "");
+    return /^[가-힣]{2,}$/u.test(term) && earlier.has(term) && subjectWords.has(term);
+  });
+}
+
 /** A second official mentioned by both newspapers can be a different story.
  * Retain uncertain connections with the source material, outside the digest. */
 function separateReport(sentence: string, headline: string, summary: string[]) {
@@ -207,6 +229,7 @@ function separateReport(sentence: string, headline: string, summary: string[]) {
   const terms = new Set(wordSequence(headline).filter(word => word.length >= 2));
   const overlaps = wordSequence(sentence).filter(word => terms.has(word));
   if (overlaps.some(word => word.length >= 3 || word === actor) || new Set(overlaps).size >= 2) return false;
+  if (followsNamedOfficial(sentence, headline, summary, actor)) return false;
   // A short name may be the only exact match. Check the action too ("참석하지").
   const name = sentence.slice(0, subject.index).trim().split(/\s+/u).at(-1);
   if (name && terms.has(name) && wordSequence(action).some(word =>

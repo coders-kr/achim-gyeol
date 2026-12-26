@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { explainHeadline } from "../lib/reading-guide.ts";
-import { composeFullArticle } from "../lib/received-reading.ts";
+import { articleEvidence, composeFullArticle } from "../lib/received-reading.ts";
 
 const base = {
   title: "시내버스 환승 제도 변경", category: "생활", verificationStatus: "VERIFIED",
@@ -79,4 +79,40 @@ test("한미 정상회담과 대미 현안 회의의 단계가 다름을 설명�
     summary: "이재명 대통령이 대미 현안 회의를 열어 한미 정상회담 후속 대응을 논의했다." };
   assert.match(explainHeadline(story).text, /방향을 검토/);
   assert.equal(explainHeadline({ ...story, summary: "" }), null);
+});
+
+// December 25 edition, story 4557. The first sentence has no direct evidence
+// for its duration. The next sentence has its own three source links.
+const prior = "노태악 전 중앙선거관리위원장이 24일 외유성 출장 의혹으로 특검에서 약 11시간 조사받았다.";
+const followUp = "노 전 위원장이 피의자로 출석한 것은 지방선거 투표용지 부족 사태 이후 수사본부와 특검팀이 꾸려진 이래 처음이다.";
+const datedReport = {
+  title: "노태악 전 선관위원장, 외유성 출장 의혹으로 특검 조사",
+  summary: prior + " " + followUp,
+  verificationStatus: "DEVELOPING",
+  claims: [
+    { statement: prior, sources: [] },
+    { statement: followUp, sources: [
+      { url: "https://www.newspim.com/news/view/20261224001095" },
+      { url: "https://view.asiae.co.kr/article/2026122421065479490" },
+      { url: "https://www.yna.co.kr/view/AKR20261224037952004?input=1195m" },
+    ] },
+  ],
+};
+test("같은 사건에서 직함을 줄인 다음 문장은 자신의 근거만 유지한다", () => {
+  assert.deepEqual(composeFullArticle(datedReport).body, [prior, followUp]);
+  assert.deepEqual(articleEvidence(datedReport).map(item => item.sources.length), [0, 3]);
+});
+test("직전 문장, 전체 이름, 직함이나 공통 사건이 빠지면 약칭만으로 근거를 옮기지 않는다", () => {
+  const { title } = datedReport;
+  for (const change of [
+    { summary: followUp }, { summary: prior },
+    { title: title.replace("노태악", "다른이") },
+    { title: title.replace("선관위원장", "다른직함") },
+    { title: title.replace("특검", "별건") },
+    { summary: prior.replace("특검에서", "다른곳에서") + " " + followUp },
+    { summary: prior.replace(" 전 ", " 현 ") + " " + followUp },
+  ]) {
+    const visible = articleEvidence({ ...datedReport, ...change });
+    assert.ok(!visible.some(item => item.statement === followUp));
+  }
 });
