@@ -63,3 +63,14 @@ test("두 화면 모두 발행일과 공유 미리보기의 ID가 과거 해시�
     assert.equal(url.hash, "#news-4559");
   }
 });
+
+test("공유 제목은 공개 HTTP/1.1 요청으로 받고 426 응답도 원래 제목으로 복구한다", async () => {
+  const config = await readFile(new URL("../nginx.conf.template", import.meta.url), "utf8");
+  const block = config.match(/location\s*=\s*\/_article-preview\s*\{([\s\S]*?)\n\s*\}/)?.[1];
+  assert.ok(block);
+  assert.match(block, /proxy_http_version\s+1\.1\s*;/);
+  assert.match(block, /proxy_pass_request_headers\s+off\s*;/);
+  assert.match(block, /proxy_intercept_errors\s+on\s*;/);
+  assert.match(block, /error_page\s+[^;]*\b426\b[^;]*=\s*@unavailable_head\s*;/);
+  assert.match(config, /location\s+@unavailable_head\s*\{\s*return\s+204\s*;/);
+});

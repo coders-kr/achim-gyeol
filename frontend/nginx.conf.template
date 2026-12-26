@@ -53,12 +53,15 @@ server {
     internal;
     set $backend "${BACKEND_URL}";
     proxy_pass $backend/api/briefings/preview-head?$args;
+    # The service gateway rejects the nginx 1.27 default (HTTP/1.0) with 426.
+    # Never insert that error body into the article's HTML head.
+    proxy_http_version 1.1;
     proxy_pass_request_headers off;
     proxy_set_header Host $proxy_host;
     proxy_connect_timeout 1s;
     proxy_read_timeout 2s;
     proxy_intercept_errors on;
-    error_page 400 403 404 429 500 502 503 504 = @unavailable_head;
+    error_page 400 401 403 404 408 426 429 500 502 503 504 = @unavailable_head;
   }
   location @unavailable_head { return 204; }
 

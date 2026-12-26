@@ -39,6 +39,14 @@
 3. 360×800, 390×844, 768×1024, 1440×900에서 긴 제목과 조작부를 본다. Tab·Shift+Tab·Enter·Space·Escape로 조작한다. 사진·글꼴 지연, 글자 두 배, 빈 검색, 실패 뒤 재시도, 첫 방문 후 연결 끊김을 따로 확인한다.
 4. 운영 반영 후에는 실제 기사와 보관함을 읽고 공유 주소와 서버가 응답한 제목을 대조한다. 운영 신고·알림 발송·자료 삭제는 검증에 사용하지 않는다. 문제 발생 시 V9의 칼럼 확장과 인덱스는 보존한다. 호환 버전을 재배포한 뒤 공개 조회와 기존 링크부터 확인한다.
 
+## 기사 공유 주소의 초기 HTML
+
+첫 운영 검사에서 일반 API는 정상으로 응답했지만, 날짜와 기사 번호가 있는 두 읽기 주소의 초기 HTML에 제목 대신 ‘Upgrade Required’가 들어갔다. 자바스크립트가 실행된 뒤에는 기사 제목이 보여서 원본 응답과 브라우저 양쪽을 검사해야 발견할 수 있었다. 로컬 nginx 1.27.5에서 내부 요청의 HTTP 버전이 1.0임을 확인하고 1.1이 아니면 426으로 응답하는 서버로 재현했다.
+
+공유 미리보기의 내부 요청도 일반 API처럼 HTTP/1.1을 사용한다. 외부의 쿠키·기기 식별자를 전달하지 않는다. 응답이 없거나 426 또는 일시 오류가 오면 페이지의 기본 제목·설명·주소를 한 벌만 유지한다. [프록시 설정](../frontend/nginx.conf.template)과 [회귀 검사](../frontend/tests/edition.test.mjs)를 함께 관리한다. nginx를 거친 일반·알림용 기사에서 공개 기사의 제목, 기본 제목 복구 및 예전 주소 이동을 확인한 뒤 운영 반영 후 같은 주소의 HTML과 화면을 다시 본다.
+
+로컬 nginx에서 두 읽기 화면과 204·426·503 응답, 이전 경로 이동 등 11개 조건을 확인했다. 수정 전에는 1.0으로 들어온 요청의 426 본문이 제목을 대신했다. 수정 후에는 1.1로 들어왔고 426을 강제로 돌려준 경우에도 화면별 기본 제목이 하나씩 남았다. 이 조건을 포함한 프런트엔드 단위 검사는 106건이 통과했다.
+
 ## 자동 검사 환경
 
 첫 회차 GitHub Actions에서 소스 내려받기와 자바 준비 단계의 런타임 지원 종료 경고를 확인했다. [CI](../.github/workflows/ci.yml)와 [수동 부하 점검](../.github/workflows/production-load-smoke.yml)에서 사용하는 준비 도구는 Node 24에서 동작하는 공식 릴리스의 전체 커밋 ID로 고정한다. [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1), [setup-node](https://github.com/actions/setup-node/releases/tag/v7.2.0), [setup-java](https://github.com/actions/setup-java/releases/tag/v6.3.0), [pnpm 설치](https://github.com/pnpm/action-setup/releases/tag/v6.1.1)의 입력과 실행 환경을 확인했다.
